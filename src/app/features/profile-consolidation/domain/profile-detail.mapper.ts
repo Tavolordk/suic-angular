@@ -183,7 +183,7 @@ export function mapSearchResultDetail(
   const links = (detail.linkGroups ?? [])
     .map(mapLinkGroup)
     .filter((group) => group.count > 0 || group.items.length > 0);
-  const photos = mapPhotos(evidence, sourceGroups);
+  const photos = mapPhotos(sourceGroups);
   const entityType = normalizeCode(detail.entityType || '');
   const isVehicle = entityType === 'VEHICLE';
   const isWeapon = entityType === 'WEAPON';
@@ -668,35 +668,35 @@ function colorForLabel(label: string): string {
   return SOURCE_COLORS[hash % SOURCE_COLORS.length];
 }
 
-function mapPhotos(
-  evidence: SearchResultEvidenceDto[],
-  groups: SearchResultSourceGroupDto[]
-): ProfilePhotoViewModel[] {
-  const sourceByEvidenceId = new Map<string, string>();
-
-  groups.forEach((group) => {
-    const sourceTitle = group.sourceCode?.trim() || group.sourceName?.trim() || 'Fuente';
-    (group.records ?? []).forEach((record) => {
-      [...(record.identifiers ?? []), ...(record.attributes ?? [])].forEach((item) => {
-        if (item.evidenceId) {
-          sourceByEvidenceId.set(item.evidenceId, sourceTitle);
-        }
-      });
-    });
+function mapPhotos(groups: SearchResultSourceGroupDto[]): ProfilePhotoViewModel[] {
+  const photos = new Map<string, ProfilePhotoViewModel>();
+  const colors = new Map<string, string>();
+  groups.forEach((group, index) => {
+    const label = group.sourceCode?.trim() || group.sourceName?.trim() || `Fuente ${index + 1}`;
+    colors.set(label.toUpperCase(), SOURCE_COLORS[index % SOURCE_COLORS.length]);
   });
-
-  return evidence
-    .filter((item) => {
-      const value = item.value?.trim() || '';
-      // Una imagen adjunta también pertenece a la galería, aunque su código sea ARCHIVO.
-      return isRenderableImage(value);
-    })
-    .map((item, index) => ({
-      id: item.evidenceId || `photo-${index}`,
-      src: item.value!.trim(),
-      alt: resolveFieldLabel(item.code || 'Fotografía'),
-      sourceTitle: sourceByEvidenceId.get(item.evidenceId) || 'Fuente'
-    }));
+  groups.forEach((group, index) => {
+    const groupLabel = group.sourceCode?.trim() || group.sourceName?.trim() || `Fuente ${index + 1}`;
+    for (const item of collectEvidence([group])) {
+      const src = item.value?.trim() || '';
+      if (!isRenderableImage(src)) continue;
+      const photo: ProfilePhotoViewModel = photos.get(src) ?? {
+        id: item.evidenceId || `photo-${photos.size}`, src,
+        alt: resolveFieldLabel(item.code || 'Fotografía'), sourceTitle: '', sources: []
+      };
+      const labels = [groupLabel, ...(item.origins ?? []).map(origin =>
+        origin.sourceCode?.trim() || origin.sourceName?.trim() || '')];
+      for (const label of labels) {
+        const id = label.toUpperCase();
+        if (id && !photo.sources.some(source => source.id === id)) {
+          photo.sources.push({ id, label, color: colors.get(id) || colorForLabel(label) });
+        }
+      }
+      photo.sourceTitle = photo.sources.map(source => source.label).join(', ');
+      photos.set(src, photo);
+    }
+  });
+  return [...photos.values()];
 }
 
 function resolveVehicleName(evidence: SearchResultEvidenceDto[]): string {

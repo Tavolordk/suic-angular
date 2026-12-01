@@ -415,6 +415,7 @@
                     <p>
                         <strong>{{ totalResults() }}</strong>
                         {{ totalResults() === 1 ? "resultado encontrado" : "resultados encontrados" }}
+                        <small *ngIf="preferences.state().sources.length">· {{ pageResultsCount() }} visibles en esta página con el filtro de fuentes. El total corresponde al motor.</small>
                         <small *ngIf="consolidatedResultsCount() > 0">· {{ consolidatedResultsCount() }} {{ consolidatedResultsCount() === 1 ? 'consolidado' : 'consolidados' }}</small>
                         <small *ngIf="executionStatus() || isPartialResult()">
                             {{ executionStatus() || 'Completada' }}

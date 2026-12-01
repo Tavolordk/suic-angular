@@ -58,7 +58,7 @@ export const routes: Routes = [
     loadComponent: () =>
       import(
         './features/profile-consolidation/pages/profile-consolidation-page/profile-consolidation-page'
-      ).then((m) => m.ProfileConsolidationPage)
+      ).then((m) => m.ProfileConsolidationRoute)
   },
   {
     path: 'detalle-persona',

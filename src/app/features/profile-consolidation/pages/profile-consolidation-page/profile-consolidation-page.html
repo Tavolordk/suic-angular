@@ -414,7 +414,7 @@
                             <section class="profile-image-section" aria-labelledby="profile-images-title">
                                 <header class="profile-image-section__header">
                                     <h3 id="profile-images-title"><i class="fa-regular fa-images" aria-hidden="true"></i> Imágenes</h3>
-                                    <span>{{ availablePhotos().length }}</span>
+                                    <span>{{ availablePhotos().length + documents.items().length }}</span>
                                 </header>
                                 @if (availablePhotos().length) {
                                     <div class="profile-gallery profile-gallery--single" aria-label="Galería de imágenes" aria-roledescription="carrusel">
@@ -425,7 +425,7 @@
                                             @for (photo of visiblePhotos(); track photo.id + photo.src + normalizedPhotoPageIndex()) {
                                                 <button type="button" class="gallery-thumb" [attr.aria-label]="'Ampliar ' + photo.alt + ' de ' + photo.sourceTitle" (click)="previewPhoto.set(photo); photoDialog.showModal()">
                                                     <img [src]="photo.src" [alt]="photo.alt" (error)="markPhotoUnavailable(photo.src)" />
-                                                    <span>{{ photo.alt }} · {{ photo.sourceTitle }}</span>
+                                                    <span>{{ photo.alt }} @for (source of photo.sources; track source.id) { <small class="photo-source" [style.background]="source.color">{{ source.label }}</small> }</span>
                                                 </button>
                                             }
                                         </div>
@@ -441,7 +441,7 @@
                                             }
                                         </div>
                                     }
-                                } @else {
+                                } @else if (!documents.active() || (!documents.busy() && !documents.items().length && !documents.message())) {
                                     <div class="profile-image-section__empty" role="status">
                                         <svg viewBox="0 0 64 64" width="60" height="60" fill="none" aria-hidden="true">
                                             <rect x="9" y="12" width="46" height="40" rx="7" stroke="currentColor" stroke-width="2.5" />
@@ -454,11 +454,90 @@
                                         <small>Las fuentes no devolvieron imágenes visibles.</small>
                                     </div>
                                 }
+                                @if (documents.active()) {
+                                  <div class="document-gallery">
+                                    <strong class="document-gallery__title"><i class="fa-regular fa-folder-open" aria-hidden="true"></i> Gestor Documental</strong>
+                                    @if (documents.busy()) { <p role="status">Consultando imágenes…</p> }
+                                    @if (documents.message()) { <p role="status">{{ documents.message() }}</p> }
+                                    @if (documents.retryList()) {
+                                      <button type="button" [disabled]="documents.busy() || documents.waiting('list') > 0" (click)="documents.list()">Reintentar consulta documental</button>
+                                    }
+                                    @if (documents.current(); as doc) {
+                                      <label class="document-gallery__label">
+                                         <span>Imagen documental</span>
+                                         <span class="document-gallery__select">
+                                        <select [value]="doc.id" (change)="documents.selectedId.set($any($event.target).value)">
+                                          @for (group of documents.groups(); track group.code) {
+                                            @if (group.items.length) {
+                                              <optgroup [label]="group.name">@for (item of group.items; track item.id) {
+                                                <option [value]="item.id" [selected]="item.id === doc.id">{{ item.classification?.providerDescription || item.name }}</option>
+                                              }</optgroup>
+                                            }
+                                          }
+                                        </select>
+                                           <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                                         </span>
+                                      </label>
+                                      @if (documents.preview(doc.access); as url) {
+                                        @if (!documents.imageMessages()[doc.id]) {
+                                          <button type="button" class="document-thumbnail" (click)="documentDialog.showModal()" [attr.aria-label]="'Ampliar ' + doc.name">
+                                            <img [src]="url" [alt]="doc.name" referrerpolicy="no-referrer" (error)="documents.failed(doc)" />
+                                          </button>
+                                        }
+                                      }
+                                      @if (documents.imageMessages()[doc.id] || !documents.preview(doc.access)) {
+                                        <p role="status">{{ documents.imageMessages()[doc.id] || doc.access.error?.message || 'Vista previa no disponible.' }}</p>
+                                        @if ((doc.access.retryable || documents.preview(doc.access)) && documents.canRenew(doc)) {
+                                          <button type="button" (click)="documents.renew(doc)">Reintentar imagen</button>
+                                        }
+                                      }
+                                      <p>{{ doc.provider }}
+                                        @for (origin of doc.origins; track $index) {
+                                          <small class="photo-source document-source">{{ origin.sourceName || origin.sourceCode }} @if (origin.sourceRecordId) { · {{ origin.sourceRecordId }} }</small>
+                                        }
+                                      </p>
+                                      @if (documents.items().length > 1) {
+                                        <nav class="document-gallery__navigation" aria-label="Imágenes documentales">
+                                          <button type="button" class="document-gallery__arrow" aria-label="Imagen documental anterior" title="Anterior" (click)="documents.move(-1)">
+                                            <i class="fa-solid fa-chevron-left" aria-hidden="true"></i><span>Anterior</span>
+                                          </button>
+                                          <span class="document-gallery__position" aria-live="polite" aria-atomic="true">{{ documents.position() + 1 }} de {{ documents.items().length }}</span>
+                                          <button type="button" class="document-gallery__arrow" aria-label="Imagen documental siguiente" title="Siguiente" (click)="documents.move(1)">
+                                            <span>Siguiente</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                                          </button>
+                                        </nav>
+                                      }
+                                      <dialog #documentDialog class="gallery-preview" aria-label="Imagen documental ampliada">
+                                        <button type="button" autofocus (click)="documentDialog.close()">Cerrar</button>
+                                        @if (documentDialog.open && !documents.imageMessages()[doc.id] && documents.preview(doc.access); as url) {
+                                          <img [src]="url" [alt]="doc.name" referrerpolicy="no-referrer" (error)="documents.failed(doc)" />
+                                        }
+                                        <p>{{ documents.imageMessages()[doc.id] || doc.name }} · {{ doc.provider }}</p>
+                                        @for (origin of doc.origins; track $index) {
+                                          <small class="photo-source document-source">{{ origin.sourceName || origin.sourceCode }}</small>
+                                        }
+                                      </dialog>
+                                    }
+                                    @for (origin of documents.origins(); track $index) {
+                                      @if (origin.status !== 'Available' && origin.status !== 'Empty' || origin.nextCursor || origin.retryCursor) {
+                                        <div>
+                                          <span>{{ origin.sourceName || origin.sourceCode }} {{ origin.sourceRecordId }} · {{ origin.error?.message || documents.describe(origin.status) }}</span>
+                                          @if (origin.hasMore && origin.nextCursor; as cursor) {
+                                            <button type="button" [disabled]="documents.busy() || documents.waiting('list') > 0" (click)="documents.list(cursor)">Más imágenes de esta fuente</button>
+                                          }
+                                          @if (origin.retryable && origin.status !== 'ReferenceMissing' && origin.retryCursor; as cursor) {
+                                            <button type="button" [disabled]="documents.busy() || documents.waiting('list') > 0 || documents.waiting('cursor:' + cursor) > 0" (click)="documents.list(cursor)">Reintentar origen</button>
+                                          }
+                                        </div>
+                                      }
+                                    }
+                                  </div>
+                                }
                                 <dialog #photoDialog class="gallery-preview" aria-label="Vista ampliada de la imagen" (close)="previewPhoto.set(null)">
                                     @if (previewPhoto(); as photo) {
                                         <button type="button" autofocus (click)="photoDialog.close()">Cerrar</button>
                                         <img [src]="photo.src" [alt]="photo.alt" />
-                                        <p>{{ photo.alt }} · {{ photo.sourceTitle }}</p>
+                                        <p>{{ photo.alt }} @for (source of photo.sources; track source.id) { <small class="photo-source" [style.background]="source.color">{{ source.label }}</small> }</p>
                                     }
                                 </dialog>
                             </section>

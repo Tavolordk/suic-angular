@@ -1,3 +1,4 @@
+import { SearchPreferencesService } from './search-preferences.service';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable, throwError } from 'rxjs';
@@ -14,6 +15,7 @@ import {
 
 @Injectable({ providedIn: 'root' })
 export class SearchApiService {
+  private readonly preferences = inject(SearchPreferencesService);
   private readonly http = inject(HttpClient);
   private readonly apiBaseUrl = inject(SEARCH_API_BASE_URL);
 
@@ -25,7 +27,7 @@ export class SearchApiService {
     return this.http
       .post<ApiResponse<SearchResultsPageResponse>>(
         `${this.apiBaseUrl}/search`,
-        request,
+        { ...request, options: this.preferences.options(request.options) },
         {
           headers: this.createHeaders(),
           params: { pageSize }
@@ -109,7 +111,7 @@ export class SearchApiService {
     return this.http
       .post<ApiResponse<SearchResultsPageResponse>>(
         `${this.apiBaseUrl}/search/${encodeURIComponent(searchId)}/results/${encodeURIComponent(resultId)}/links/${encodeURIComponent(linkId)}/pivot`,
-        body,
+        { ...body, options: this.preferences.options(body.options) },
         {
           headers: this.createHeaders(),
           params: { pageSize }
@@ -150,7 +152,7 @@ export class SearchApiService {
     };
     return this.http.post<ApiResponse<SearchResultsPageResponse>>(
       `${this.apiBaseUrl}/saved-searches/${encodeURIComponent(searchId)}/results/${encodeURIComponent(resultId)}/links/${encodeURIComponent(linkId)}/pivot`,
-      body,
+      { ...body, options: this.preferences.options(body.options) },
       { headers: this.createHeaders(), params: { pageSize } }
     ).pipe(map((response) => this.unwrap(response, 'No fue posible pivotear el vínculo guardado.')));
   }

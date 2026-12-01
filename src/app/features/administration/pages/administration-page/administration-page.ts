@@ -1,3 +1,4 @@
+import { SearchPreferencesService } from '../../../../core/infrastructure/search-api/search-preferences.service';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { SearchQuickPanelService } from '../../../../shared/search-quick-panel/search-quick-panel.service';
@@ -18,6 +19,7 @@ import { Topbar } from '../../../../shared/layout/topbar/topbar';
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class AdministrationPage {
+  readonly preferences = inject(SearchPreferencesService);
   private readonly quickPanel = inject(SearchQuickPanelService);
 
   openHistory(): void {

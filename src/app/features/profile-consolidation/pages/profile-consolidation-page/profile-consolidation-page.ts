@@ -1,3 +1,6 @@
+import { ResultDocuments } from '../../../../core/infrastructure/search-api/result-documents';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { DestroyRef } from '@angular/core';
 import { CommonModule, isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
@@ -123,6 +126,7 @@ const ADDRESS_FIELD_CODES = new Set([
   selector: 'app-profile-consolidation-page',
   standalone: true,
   imports: [CommonModule, RouterLink, Topbar],
+  providers: [ResultDocuments],
   templateUrl: './profile-consolidation-page.html',
   styleUrls: [
     './profile-consolidation-page.scss',
@@ -133,6 +137,8 @@ const ADDRESS_FIELD_CODES = new Set([
   ]
 })
 export class ProfileConsolidationPage implements OnInit, OnDestroy {
+  readonly documents = inject(ResultDocuments);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly authService = inject(AuthService);
@@ -591,6 +597,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       return;
     }
 
+    this.documents.reset();
     this.isLoading.set(true);
     this.errorMessage.set(null);
     this.saveErrorMessage.set(null);
@@ -612,6 +619,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
         switchMap(detail => {
           const consolidated = detail.kind === 'ConsolidatedProfile'
             || this.routeResultKind === 'ConsolidatedProfile';
+          if (!this.isHistorical && !consolidated) this.documents.open(this.searchId, this.resultId);
           const profileId = detail.consolidatedProfile?.profileId || this.routeConsolidatedProfileId;
           if (!consolidated || !profileId) {
             return of({ detail, persisted: null as ConsolidatedProfileResponse | null,
@@ -625,6 +633,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
               warning: 'No fue posible consultar los datos persistidos del perfil. Las evidencias originales siguen disponibles para consulta.' }))
           );
         }),
+        takeUntilDestroyed(this.destroyRef),
         finalize(() => this.isLoading.set(false))
       )
       .subscribe({
@@ -1716,4 +1725,17 @@ function createPdfFileName(profileName: string): string {
     .replace(/^-|-$/g, '');
 
   return `perfil-consolidado-${normalized || 'resultado'}.pdf`;
+}
+
+/** Recreate the result view when Angular reuses this route with new query parameters. */
+@Component({
+  standalone: true,
+  imports: [ProfileConsolidationPage],
+  template: '@for (key of [context()]; track key) { <app-profile-consolidation-page /> }'
+})
+export class ProfileConsolidationRoute {
+  private readonly route = inject(ActivatedRoute);
+  readonly context = toSignal(this.route.queryParamMap.pipe(map(params =>
+    JSON.stringify(['searchId', 'resultId', 'kind', 'historical', 'profileId', 'versionNumber', 'entityType']
+      .map(key => params.get(key))))), { requireSync: true });
 }

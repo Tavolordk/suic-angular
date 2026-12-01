@@ -61,6 +61,7 @@ export interface ProfilePhotoViewModel {
   id: string;
   src: string;
   alt: string;
+  sources: ProfileLinkSourceViewModel[];
   sourceTitle: string;
 }
 

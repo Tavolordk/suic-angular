@@ -35,6 +35,25 @@
     </nav>
 
     <main class="administration-shell__content">
+      <details class="search-config">
+        <summary>Configuración del motor de búsqueda</summary>
+        <form (submit)="$event.preventDefault(); preferences.save(codes.value, trace.value, candidates.value)">
+          <label>Fuentes visibles en resultados
+            <input #codes [value]="preferences.state().sources.join(', ')" placeholder="Códigos separados por coma" />
+          </label>
+          <small>Vacío muestra todas. Con una lista se muestran únicamente tarjetas cuyas fuentes estén todas incluidas.</small>
+          @if (preferences.observed().length) { <small>Fuentes recibidas en esta sesión: {{ preferences.observed().join(', ') }}</small> }
+          <label>Trazabilidad <select #trace [value]="preferences.state().includeTrace">
+            <option value="default">Predeterminada del flujo</option><option value="yes">Incluir</option><option value="no">Omitir</option>
+          </select></label>
+          <label>Candidatos contextuales <select #candidates [value]="preferences.state().includeContextualCandidates">
+            <option value="default">Predeterminados del flujo</option><option value="yes">Incluir</option><option value="no">Omitir</option>
+          </select></label>
+          <small>Estas dos opciones se envían al iniciar una búsqueda o seguir un vínculo. Las preferencias se guardan en este navegador.</small>
+          <button type="submit">Aplicar preferencias</button>
+          <span role="status">{{ preferences.notice() }}</span>
+        </form>
+      </details>
       <div class="administration-shell__notice" role="status">
         <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
         <span><strong>Propuesta visual.</strong> Los datos, perfiles y operaciones de administración son demostrativos; no modifican información real.</span>

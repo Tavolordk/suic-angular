@@ -1,3 +1,4 @@
+import { SearchPreferencesService } from '../../../../core/infrastructure/search-api/search-preferences.service';
 import {
   CommonModule,
   isPlatformBrowser
@@ -115,6 +116,7 @@ interface QuickSearchItem {
   styleUrl: './search-page.scss'
 })
 export class SearchPage implements OnInit, OnDestroy {
+  readonly preferences = inject(SearchPreferencesService);
   private readonly fb = inject(FormBuilder);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -178,7 +180,7 @@ export class SearchPage implements OnInit, OnDestroy {
     Completed: 'Completado', Failed: 'Fallido', Expired: 'Vencido'
   } as Record<string, string>)[this.personReportStatus() || ''] || this.personReportStatus() || 'Solicitado');
   readonly useMotorPersonReport = computed(() =>
-    this.selectedEntity() === 'personas' && this.historicalSearchId() !== this.searchId()
+    !this.preferences.state().sources.length && this.selectedEntity() === 'personas' && this.historicalSearchId() !== this.searchId()
   );
   readonly searchTipIndex = signal(0);
   readonly searchTips = [
@@ -308,22 +310,23 @@ export class SearchPage implements OnInit, OnDestroy {
     }
   });
 
-  readonly pageResultsCount = computed(() => this.results().length);
+  readonly permittedResults = computed(() => this.results().filter(result => this.preferences.permits(result.sources)));
+  readonly pageResultsCount = computed(() => this.permittedResults().length);
   readonly linkedResultsOnPage = computed(
-    () => this.results().filter((result) => result.tags.length > 0).length
+    () => this.permittedResults().filter((result) => result.tags.length > 0).length
   );
   readonly unlinkedResultsOnPage = computed(
-    () => this.results().length - this.linkedResultsOnPage()
+    () => this.permittedResults().length - this.linkedResultsOnPage()
   );
   readonly visibleResults = computed(() => {
     const filter = this.linkFilter();
     if (filter === 'linked') {
-      return this.results().filter((result) => result.tags.length > 0);
+      return this.permittedResults().filter((result) => result.tags.length > 0);
     }
     if (filter === 'unlinked') {
-      return this.results().filter((result) => result.tags.length === 0);
+      return this.permittedResults().filter((result) => result.tags.length === 0);
     }
-    return this.results();
+    return this.permittedResults();
   });
   readonly totalResults = computed(() => this.totalResultsCount());
   readonly paginationItems = computed<PaginationItem[]>(() => {
@@ -608,7 +611,11 @@ export class SearchPage implements OnInit, OnDestroy {
           this.reportError.set('No se recuperaron datos para el reporte.');
           return;
         }
-        const results = this.mapResults(items.slice(0, maxResults));
+        const results = this.mapResults(items.slice(0, maxResults)).filter(result => this.preferences.permits(result.sources));
+        if (!results.length) {
+          this.reportError.set('Ningún resultado recuperado cumple el filtro de fuentes.');
+          return;
+        }
         const incomplete = this.totalResults() > maxResults || items.length < this.totalResults();
         this.pdfExport.exportCards(
           `reporte-general-${id.replace(/[^a-zA-Z0-9_-]/g, '')}.pdf`,
@@ -1522,6 +1529,11 @@ export class SearchPage implements OnInit, OnDestroy {
     // El servicio debe ordenar el conjunto completo antes de paginar. Dentro
     // de la página recibida mostramos primero los consolidados sin generar
     // otra paginación ni fusionar personas que compartan el mismo nombre.
+    const sourcesFor = (item: SearchResultItemDto): string[] => [...new Set([
+      ...(item.sources ?? []), ...Object.values(item.card ?? {}).flatMap(field =>
+        Array.isArray(field?.sources) ? field.sources as string[] : [])
+    ].filter(code => typeof code === 'string' && code.trim()))];
+    this.preferences.observe(items.flatMap(sourcesFor));
     return orderResultPage(items).map((item, index) => ({
       id: item.resultId,
       entity: vehicle ? 'vehiculo' : weapon ? 'armas' : 'personas',
@@ -1540,7 +1552,7 @@ export class SearchPage implements OnInit, OnDestroy {
       status: item.status?.trim() || undefined,
       kind: item.kind?.trim() || undefined,
       hasConflicts: item.hasConflicts,
-      sources: item.sources?.filter(Boolean) ?? [],
+      sources: sourcesFor(item),
       consolidatedProfileId: item.kind === 'ConsolidatedProfile'
         ? item.consolidatedProfile?.profileId : undefined,
       consolidatedVersionNumber: item.kind === 'ConsolidatedProfile'
