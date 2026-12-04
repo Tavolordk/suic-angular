@@ -215,10 +215,10 @@
                             <div class="profile-sources profile-carousel__viewport">
                                 <div class="profile-carousel__page profile-carousel__page--sources">
                                     @for (item of workSources(); track item.id) {
-                                    <button type="button" class="source-card"
+                                    <button type="button" class="source-card" animate.enter="spm-source-enter" animate.leave="spm-source-leave"
                                         [class.source-card--active]="selectedSource()?.id === item.id" (click)="selectSource(item.id)">
-                                        <span [class.long-source-code]="item.code.length > 4" class="source-card__avatar" [style.background]="item.color">
-                                            {{ item.code }}
+                                        <span aria-hidden="true" [title]="item.title" class="source-card__avatar" [style.background]="item.color">
+                                            {{ sourceBadgeLabel(item.code) }}
                                         </span>
 
                                         <span class="source-card__content">
@@ -228,7 +228,7 @@
 
                                         <span class="source-card__match">
                                             <strong>{{ readOnlySources() ? getDisplayableSourceCount(item) : getRemainingSourceCount(item) }}</strong>
-                                            <small>{{ readOnlySources() ? 'datos disponibles' : 'datos pendientes' }}</small>
+                                            <small>{{ readOnlySources() ? 'datos disponibles' : (personReview() && getPendingSourceConflictCount(item) ? 'datos / conflictos' : 'datos pendientes') }}</small>
                                             <em>{{ getSelectedSourceCount(item) > 0 ? 'Incluido' : (readOnlySources() ? 'Consultable' : 'No incluido') }}</em>
                                         </span>
                                     </button>
@@ -238,14 +238,40 @@
                                 </div>
                             </div>
 
-
+                            @if (personReview() && unresolvedPersonGroups().length) {
+                            <section class="source-conflicts" animate.enter="spm-source-enter" animate.leave="spm-source-leave" aria-labelledby="source-conflicts-title">
+                                <div class="selection-counter">
+                                    <span id="source-conflicts-title"><strong>Conflictos detectados</strong></span>
+                                    <span role="status">{{ pendingPerson() }} pendientes</span>
+                                </div>
+                                <p class="selection-source-explanation">Selecciona un valor por campo. Se conservará su procedencia y no se incluirán las alternativas incompatibles.</p>
+                                @for (group of unresolvedPersonGroups(); track group.key) {
+                                <fieldset class="source-conflict-group" animate.enter="spm-source-enter" animate.leave="spm-source-leave" [disabled]="!canModifyProfile()">
+                                    <legend>{{ group.label }}</legend>
+                                    <div class="selection-fields">
+                                        @for (option of group.options; track option.key) {
+                                        <label class="field-row source-conflict-option" [class.field-row--selected]="personChoices().get(group.key) === option.key">
+                                            <input type="radio" [name]="'person-conflict-' + group.key" [checked]="personChoices().get(group.key) === option.key"
+                                                (change)="choosePersonValue(group.key, option.key)" />
+                                            <span class="source-conflict-value">
+                                                @if (photoValues().has(option.label)) { <img class="field-photo" [src]="option.label" [alt]="group.label" /> }
+                                                @else { <strong>{{ option.label }}</strong> }
+                                                @for (origin of option.origins; track $index) { <small>{{ origin }}</small> }
+                                            </span>
+                                        </label>
+                                        }
+                                    </div>
+                                </fieldset>
+                                }
+                            </section>
+                            }
                         </div>
                     </article>
 
                     <article class="profile-card profile-card--selection" id="panel-selection" [hidden]="!visiblePanels().includes('selection')">
                         <header class="profile-card__header">
-                            <h2>{{ readOnlySources() ? 'Datos de la fuente' : 'Selección de datos' }}</h2>
-                            <p>{{ readOnlySources() ? 'Consulta las evidencias originales y los datos incluidos' : 'Elige los campos a incluir en el perfil' }}</p>
+                            <h2>{{ !personReview() && readOnlySources() ? 'Datos de la fuente' : 'Selección de datos' }}</h2>
+                            <p>{{ !personReview() && readOnlySources() ? 'Consulta las evidencias originales y los datos incluidos' : 'Elige los campos a incluir en el perfil' }}</p>
                             <button id="minimize-selection" class="panel-minimize" type="button"
                                 [attr.aria-disabled]="transitioningPanels().includes('selection')" aria-label="Minimizar Datos" title="Minimizar Datos" (click)="minimizePanel('selection')">
                                 <i class="fa-solid fa-minus" aria-hidden="true"></i>
@@ -256,8 +282,8 @@
                         <div class="panel-body">
 
                             <section class="selection-source">
-                                <span [class.long-source-code]="source.code.length > 4" class="selection-source__avatar" [style.background]="source.color">
-                                    {{ source.code }}
+                                <span aria-hidden="true" [title]="source.title" class="selection-source__avatar" [style.background]="source.color">
+                                    {{ sourceBadgeLabel(source.code) }}
                                 </span>
 
                                 <div>
@@ -272,7 +298,9 @@
                             </section>
 
                             <p class="selection-source-explanation" role="note">
-                                @if (readOnlySources()) {
+                                @if (personReview()) {
+                                Selecciona los datos que deseas integrar de esta fuente. Los valores incompatibles se resuelven en Fuentes detectadas.
+                                } @else if (readOnlySources()) {
                                 Esta fuente contiene {{ getDisplayableSourceCount(source) }} datos consultables en {{ source.recordCount }} registros.
                                 Los datos incluidos en la consolidación están identificados y no pueden modificarse.
                                 } @else {
@@ -295,7 +323,14 @@
                                         (input)="changeSourceFieldQuery($any($event.target).value)" />
                                 </label>
                             </div>
-                            @if (!readOnlySources()) {
+                            @if (personReview()) {
+                            <section class="selection-counter">
+                                <span>{{ pendingSourceSelections() }} datos pendientes de {{ sourceSelections().length }} seleccionables</span>
+                                <button type="button" [disabled]="!canModifyProfile() || pendingSourceSelections() === 0" (click)="selectPersonSource()">
+                                    {{ pendingSourceSelections() === 0 ? 'Todo seleccionado' : 'Seleccionar todo' }}
+                                </button>
+                            </section>
+                            } @else if (!readOnlySources()) {
                             <section class="selection-counter">
                                 <span>
                                     {{ getRemainingSourceCount(source) }} datos pendientes de {{ getDisplayableSourceCount(source) }} seleccionables
@@ -309,7 +344,38 @@
                             }
 
                             <section class="selection-fields-carousel">
-                                @if (availableSourceFields().length === 0) {
+                                @if (personReview()) {
+                                <div class="selection-fields profile-carousel__page">
+                                    @for (row of filteredSourceSelections(); track row.key) {
+                                    <button type="button" class="field-row" animate.enter="spm-return-enter" animate.leave="spm-transfer-leave"
+                                        [attr.aria-label]="'Agregar ' + row.label + ' al perfil consolidado'" [disabled]="!canModifyProfile()"
+                                        (click)="setPersonFields(row.ids, true)">
+                                        <span class="field-row__checkbox">
+                                            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                                        </span>
+                                        <strong [title]="row.label">{{ row.label }}</strong>
+                                        <span>
+                                            @for (value of row.values; track $index) {
+                                                @if (photoValues().has(value)) { <img class="field-photo" [src]="value" [alt]="row.label" /> }
+                                                @else { <span class="person-field-value" [title]="value">{{ value }}</span> }
+                                            }
+                                        </span>
+                                    </button>
+                                    } @empty {
+                                    <div class="selection-fields-empty">
+                                        <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                                        <div>
+                                            @if (pendingSourceSelections() === 0) {
+                                              <strong>No quedan datos sin conflicto en esta fuente.</strong>
+                                              <span>Resuelve los conflictos pendientes en Fuentes detectadas.</span>
+                                            } @else {
+                                              <strong>Sin datos disponibles para este filtro.</strong><span>Cambia el filtro para continuar.</span>
+                                            }
+                                        </div>
+                                    </div>
+                                    }
+                                </div>
+                                } @else if (availableSourceFields().length === 0) {
                                 <div class="selection-fields-empty">
                                     <i class="fa-solid fa-circle-check"></i>
                                     <div>
@@ -352,7 +418,9 @@
                                 <div>
                                     <strong>Información</strong>
                                     <p>
-                                        @if (readOnlySources()) {
+                                        @if (personReview()) {
+                                        Los datos seleccionados pasan al Perfil consolidado. Para regresarlos, utiliza Quitar en esa tarjeta. Resuelve los conflictos en Fuentes detectadas. Las direcciones y vínculos se incorporan conforme se incluyen datos de sus fuentes.
+                                        } @else if (readOnlySources()) {
                                         Esta vista es de consulta. Los indicadores distinguen los datos incluidos en el perfil de las evidencias originales.
                                         } @else {
                                         Al seleccionar un dato se quitará de esta sección y pasará al Perfil consolidado.
@@ -379,35 +447,38 @@
                         </header>
                         <div class="panel-body">
 
-                            @if (!isConsolidated()) {
+                            @if (!readOnlySources()) {
                             <section class="consolidated-progress" aria-label="Avance de consolidación">
                                 <div class="consolidated-progress__top">
                                     <div class="consolidated-progress__label">
                                         <span>Avance de selección</span>
-                                        <strong>{{ selectedSlotCount() }} de {{ totalAvailable() }} datos requeridos</strong>
+                                        <strong>{{ selectionProgressSelected() }} de {{ selectionProgressTotal() }} datos</strong>
                                     </div>
-                                    <strong class="consolidated-progress__percent">{{ completionPercent() }}%</strong>
+                                    <strong class="consolidated-progress__percent">{{ selectionProgressPercent() }}%</strong>
                                 </div>
 
                                 <div class="progress-line" role="progressbar" aria-label="Datos seleccionados"
-                                    [attr.aria-valuenow]="completionPercent()" aria-valuemin="0" aria-valuemax="100">
-                                    <span [style.width.%]="completionPercent()"></span>
+                                    [attr.aria-valuenow]="selectionProgressPercent()" aria-valuemin="0" aria-valuemax="100">
+                                    <span [style.width.%]="selectionProgressPercent()"></span>
                                 </div>
 
                                 <div class="consolidated-progress__actions">
                                     <button type="button" class="consolidated-progress__clear consolidated-progress__clear--select"
-                                        [disabled]="remainingRequired() === 0 || isSaving() || accepted()"
-                                        title="Seleccionar un dato de cada tipo en todas las fuentes"
+                                        [disabled]="!canSelectAllPending()"
+                                        [title]="personReview() ? 'Seleccionar todos los datos sin conflicto' : 'Seleccionar un dato de cada tipo en todas las fuentes'"
                                         (click)="selectAllSources()">
                                         <i class="fa-solid fa-check-double" aria-hidden="true"></i>
                                         Seleccionar todo
                                     </button>
                                     <button type="button" class="consolidated-progress__clear"
-                                        [disabled]="totalSelected() === 0 || isSaving() || accepted()" (click)="clearAllSelected()">
+                                        [disabled]="totalSelected() === 0 || !canModifyProfile()" (click)="clearAllSelected()">
                                         <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
                                         Quitar todo
                                     </button>
                                 </div>
+                                @if (personReview() && pendingPerson()) {
+                                  <p class="selection-source-explanation" role="status">{{ pendingPerson() }} {{ pendingPerson() === 1 ? 'conflicto pendiente' : 'conflictos pendientes' }}. Resuélvelos manualmente en Fuentes detectadas.</p>
+                                }
                             </section>
                             }
 
@@ -552,7 +623,7 @@
                                     <span>Evidencias incluidas</span>
                                 </div>
                             </div>
-                            @if (!isConsolidated()) {
+                            @if (!isConsolidated() && !personReview()) {
                             <p class="consolidation-requirements"
                                 [class.consolidation-requirements--complete]="remainingRequired() === 0 && selectedPersonalFields().length > 0"
                                 role="status">
@@ -577,7 +648,7 @@
                                   <p>No se han seleccionado datos.</p>
                                 } @else {
                                   <ul>
-                                  @for (item of uniqueSelectedData(); track item.label + '|' + item.value) {
+                                  @for (item of uniqueSelectedData(); track item) {
                                     <li><strong>{{ item.label }}:</strong> @if (photoValues().has(item.value)) { <img class="field-photo" [src]="item.value" [alt]="item.label" /> } @else { <span>{{ item.value }}</span> }
                                       <small>Procedencia: {{ item.sources.join(', ') }}</small>
                                     </li>
@@ -603,8 +674,8 @@
                                 } @else {
                                 <div class="selected-fields-carousel">
                                     <div class="selected-fields profile-carousel__page">
-                                        @for (group of visibleSelectedGroups(); track group.label + '|' + group.value) {
-                                        <article class="selected-field selected-field--grouped">
+                                        @for (group of visibleSelectedGroups(); track group.key) {
+                                        <article class="selected-field selected-field--grouped" animate.enter="spm-transfer-enter" animate.leave="spm-return-leave">
                                             <div>
                                                 <span>{{ group.label }}</span>
                                                 @if (photoValues().has(group.value)) { <img class="field-photo" [src]="group.value" [alt]="group.label" /> } @else { <strong [title]="group.value">{{ group.value }}</strong> }
@@ -612,10 +683,10 @@
                                             </div>
                                             <div class="selected-field__sources" aria-label="Fuentes que aportan el dato">
                                                 @for (field of group.evidences; track field.sourceId + field.id) {
-                                                <span class="selected-field__source">
-                                                    <small [style.background]="field.sourceColor" [title]="field.sourceTitle">{{ field.sourceCode }}</small>
-                                                    @if (!isConsolidated()) {
-                                                    <button type="button" class="selected-field__remove"
+                                                <span class="selected-field__source" animate.enter="spm-transfer-enter" animate.leave="spm-return-leave">
+                                                    <small [style.background]="field.sourceColor" [title]="field.sourceTitle">{{ field.sourceCode }}</small> @if (personReview()) { <span>Registro {{ field.recordIndex + 1 }}</span> }
+                                                    @if (!readOnlySources()) {
+                                                    <button type="button" class="selected-field__remove" [disabled]="!canModifyProfile()" title="Quitar dato del perfil consolidado"
                                                         [attr.aria-label]="'Quitar ' + field.label + ' de ' + field.sourceTitle"
                                                         (click)="removeSelectedField(field.sourceId, field.id)">
                                                         <i class="fa-solid fa-xmark"></i>
@@ -646,6 +717,7 @@
                                 }
                             </details>
 
+                            @if (isConsolidated() || isHistorical || selectedAddresses().length > 0) {
                             <details class="accordion-card" open>
                                 <summary class="accordion-card__button">
                                     <span>
@@ -665,7 +737,7 @@
                                 <div class="address-carousel">
                                     <div class="address-list profile-carousel__page">
                                         @for (address of visibleAddresses(); track address.id) {
-                                        <article class="address-list__item">
+                                        <article class="address-list__item" animate.enter="spm-transfer-enter" animate.leave="spm-return-leave">
                                             <header>
                                                 <div>
                                                     <strong>{{ address.title }}</strong>
@@ -673,11 +745,11 @@
                                                 </div>
 
                                                 <div class="address-list__actions">
-                                                    <span [class.long-source-code]="address.sourceCode.length > 4" class="selected-field__source-avatar"
+                                                    <span aria-hidden="true" class="selected-field__source-avatar"
                                                         [style.background]="address.sourceColor" [title]="address.sourceTitle">
-                                                        {{ address.sourceCode }}
+                                                        {{ sourceBadgeLabel(address.sourceCode) }}
                                                     </span>
-                                                    @if (!isConsolidated()) {
+                                                    @if (!isConsolidated() && !personReview()) {
                                                     <button type="button" class="selected-field__remove"
                                                         aria-label="Quitar dirección del perfil consolidado"
                                                         title="Quitar dirección y regresarla a Selección de datos"
@@ -717,6 +789,7 @@
                                 </div>
                                 }
                             </details>
+                            }
 
                             <details class="accordion-card">
                                 <summary class="accordion-card__button">

@@ -54,7 +54,14 @@ export function mergeGroups(previous: DocumentGroup[], incoming: DocumentGroup[]
 }
 export function previewUrl(access: DocumentAccess): string | null {
   const url = access?.url;
-  return access?.status === 'Available' && access.actions?.includes('Preview') && url && /^https?:\/\//i.test(url) ? url : null;
+  if (access?.status !== 'Available' || !access.actions?.includes('Preview') || !url) return null;
+  try {
+    const source = new URL(url);
+    if (source.protocol !== 'http:' && source.protocol !== 'https:') return null;
+    return `http://10.241.40.8:8000${source.pathname}${source.search}${source.hash}`;
+  } catch {
+    return null;
+  }
 }
 function delaySeconds(error: HttpErrorResponse): number {
   const raw = error.headers?.get('Retry-After');

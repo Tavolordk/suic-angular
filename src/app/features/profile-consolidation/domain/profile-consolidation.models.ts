@@ -5,6 +5,8 @@ export interface ProfileFieldViewModel {
   code: string;
   label: string;
   value: string;
+  hasEvidenceId?: boolean;
+  sourceValue?: string;
   selected: boolean;
   isIdentifier: boolean;
   isFile: boolean;
@@ -30,12 +32,14 @@ export interface SelectedProfileFieldViewModel extends ProfileFieldViewModel {
 }
 
 export interface ProfileLinkFieldViewModel {
+  originSourceIds?: string[];
   id: string;
   label: string;
   value: string;
 }
 
 export interface ProfileLinkSourceViewModel {
+  profileSourceId?: string;
   id: string;
   label: string;
   color: string;

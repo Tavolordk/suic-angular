@@ -1,3 +1,4 @@
+import { personGroups, personPath } from '../../domain/person-selection';
 import { ResultDocuments } from '../../../../core/infrastructure/search-api/result-documents';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { DestroyRef } from '@angular/core';
@@ -33,7 +34,7 @@ import {
   ProfileSourceViewModel,
   SelectedProfileFieldViewModel
 } from '../../domain/profile-consolidation.models';
-import { mapSearchResultDetail } from '../../domain/profile-detail.mapper';
+import { linksForSelectedSources, mapSearchResultDetail } from '../../domain/profile-detail.mapper';
 import { mapPersistedConsolidation } from '../../domain/consolidated-profile-view.mapper';
 
 import { Topbar } from '../../../../shared/layout/topbar/topbar';
@@ -137,6 +138,11 @@ const ADDRESS_FIELD_CODES = new Set([
   ]
 })
 export class ProfileConsolidationPage implements OnInit, OnDestroy {
+  protected sourceBadgeLabel(code: string): string {
+    const label = code.trim().toUpperCase();
+    return label.length <= 5 || label === 'REPUVE' ? label : label.slice(0, 3);
+  }
+
   readonly documents = inject(ResultDocuments);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
@@ -262,15 +268,21 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   }
 
   private advanceCompletedSource(): void {
-    const next = this.workSources()[0];
-    if (next && !this.workSources().some(source => source.id === this.selectedSourceId())) {
-      this.selectSource(next.id);
+    const available = this.workSources();
+    const current = available.find(source => source.id === this.selectedSourceId());
+    const ordinaryNext = this.personReview() ? available.find(source => this.getPendingOrdinarySourceCount(source) > 0) : undefined;
+    if (!current || (ordinaryNext && this.getPendingOrdinarySourceCount(current) === 0)) {
+      const next = ordinaryNext ?? available[0];
+      if (next) this.selectSource(next.id);
+      else this.selectedSourceId.set('');
     }
   }
 
   readonly selectedSourceId = signal('');
   readonly sources = signal<ProfileSourceViewModel[]>([]);
-  readonly links = signal<ProfileLinkGroupViewModel[]>([]);
+  private readonly resultLinks = signal<ProfileLinkGroupViewModel[]>([]);
+  readonly links = computed(() => this.isConsolidated() || this.isHistorical
+    ? this.resultLinks() : linksForSelectedSources(this.resultLinks(), this.sources()));
   readonly activeLinkGroupId = signal<string | null>(null);
   readonly photos = signal<ProfilePhotoViewModel[]>([]);
   readonly previewPhoto = signal<ProfilePhotoViewModel | null>(null);
@@ -296,6 +308,130 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   readonly profileName = signal('Cargando perfil...');
   readonly profileSubtitle = signal('Perfil de persona');
   readonly profileEntity = signal<'Person' | 'Vehicle' | 'Weapon'>('Person');
+  readonly personReview = computed(() => this.profileEntity() === 'Person' && !this.isConsolidated() && !this.isHistorical);
+  readonly personChoices = signal(new Map<string, string>());
+  readonly reviewGroups = computed(() => personGroups(this.fileSources()));
+  readonly differences = computed(() => this.reviewGroups().filter(group => group.options.length > 1));
+  readonly unresolvedPersonGroups = computed(() => this.differences().filter(g => !this.personChoices().has(g.key)));
+  readonly pendingPerson = computed(() => this.unresolvedPersonGroups().length);
+  private readonly pendingConflictsByEvidence = computed(() => new Map(this.unresolvedPersonGroups().flatMap(group =>
+    group.options.flatMap(option => option.ids.map(id => [id, group.key] as const)))));
+  // Los conflictos se resuelven exclusivamente en la primera tarjeta.
+  private readonly ordinaryPersonIds = computed(() => new Set(this.reviewGroups()
+    .filter(group => group.options.length === 1).flatMap(group => group.options[0].ids)));
+  readonly pendingOrdinaryPersonCount = computed(() => this.sources().reduce((count, source) => count +
+    source.fields.filter(field => this.ordinaryPersonIds().has(field.id) && !field.selected).length, 0));
+  private readonly ordinaryPersonCount = computed(() => this.sources().reduce((count, source) => count +
+    source.fields.filter(field => this.ordinaryPersonIds().has(field.id)).length, 0));
+  readonly selectionProgressTotal = computed(() => this.personReview()
+    ? this.ordinaryPersonCount() + this.differences().length : this.totalAvailable());
+  readonly selectionProgressSelected = computed(() => this.personReview()
+    ? this.selectionProgressTotal() - this.pendingOrdinaryPersonCount() - this.pendingPerson() : this.selectedSlotCount());
+  readonly selectionProgressPercent = computed(() => this.selectionProgressTotal()
+    ? Math.round(100 * this.selectionProgressSelected() / this.selectionProgressTotal()) : 0);
+  readonly canSelectAllPending = computed(() => this.canModifyProfile() && (this.personReview()
+    ? this.pendingOrdinaryPersonCount() > 0 : this.remainingRequired() > 0));
+
+  // Las colecciones se incorporan por bloque y registro. Sus índices son locales a la fuente.
+  readonly sourceSelections = computed(() => {
+    const source = this.selectedSource();
+    if (!source) return [];
+    const byId = new Map(source.fields.map(field => [field.id, field]));
+    const rows = new Map<string, { key: string; label: string; values: string[]; ids: string[]; selected: boolean }>();
+    for (const group of this.reviewGroups()) {
+      if (group.options.length !== 1) continue;
+      for (const id of group.options[0].ids) {
+        const field = byId.get(id);
+        if (!field) continue;
+        const path = personPath(field.code);
+        const block = /^(license|employment|mandamiento|expedientes\[\d+\]|locations\[\d+\])(?:\.|$)/.exec(path)?.[1];
+        const key = block ? JSON.stringify([field.recordIndex, block]) : group.key;
+        const blockName = block?.replace(/^license$/, 'Licencia').replace(/^employment$/, 'Adscripción')
+          .replace(/^mandamiento$/, 'Mandamiento').replace(/^expedientes\[(\d+)\]$/, (_, n) => 'Expediente ' + (Number(n) + 1))
+          .replace(/^locations\[(\d+)\]$/, (_, n) => 'Ubicación ' + (Number(n) + 1));
+        const row = rows.get(key) ?? { key, label: blockName ? blockName + ' · Registro ' + (field.recordIndex + 1) : group.label,
+          values: [], ids: [], selected: true };
+        row.ids.push(id);
+        const display = block ? field.label.replace(/ · Registro \d+$/i, '') + ' · ' + field.value : group.options[0].label;
+        if (!row.values.includes(display)) row.values.push(display);
+        row.selected = row.selected && field.selected;
+        rows.set(key, row);
+      }
+    }
+    return [...rows.values()];
+  });
+
+  readonly pendingSourceSelections = computed(() => this.sourceSelections().filter(row => !row.selected).length);
+  readonly filteredSourceSelections = computed(() => {
+    const fields = this.selectedSource()?.fields ?? [];
+    const record = this.sourceRecordIndex();
+    const query = this.sourceFieldQuery().trim().toLocaleLowerCase('es-MX');
+    const byId = new Map(fields.map(field => [field.id, field]));
+    return this.sourceSelections().filter(row => {
+      if (row.selected) return false;
+      const evidence = row.ids.map(id => byId.get(id)).filter((field): field is ProfileFieldViewModel => !!field);
+      return evidence.some(field => (record === -1 || field.recordIndex === record) &&
+        (!query || `${row.label} ${row.values.join(' ')} ${field.code} registro ${field.recordIndex + 1}`.toLocaleLowerCase('es-MX').includes(query)));
+    });
+  });
+
+  setPersonFields(ids: string[], selected: boolean): void {
+    if (!this.personReview() || !this.canModifyProfile()) return;
+    const sourceId = this.selectedSource()?.id;
+    const allowed = new Set(this.sourceSelections().flatMap(row => row.ids));
+    const changed = new Set(ids.filter(id => allowed.has(id)));
+    this.sources.update(sources => sources.map(source => ({ ...source, fields: source.fields.map(field =>
+      changed.has(field.id) ? { ...field, selected } : field) })));
+    this.advanceCompletedSource();
+    if (selected && sourceId && changed.size) this.focusConsolidatedField(sourceId, [...changed][0]);
+    this.saveErrorMessage.set(null);
+  }
+
+  selectPersonSource(): void {
+    this.setPersonFields(this.sourceSelections().flatMap(row => row.ids), true);
+  }
+
+  choosePersonValue(key: string, value: string): void {
+    if (!this.personReview() || !this.canModifyProfile()) return;
+    const group = this.unresolvedPersonGroups().find(group => group.key === key);
+    const option = group?.options.find(option => option.key === value);
+    if (!option || !group) return;
+    const alternatives = new Set(group.options.flatMap(item => item.ids));
+    const chosen = new Set(option.ids);
+    this.sources.update(sources => sources.map(source => ({ ...source, fields: source.fields.map(field =>
+      alternatives.has(field.id) ? { ...field, selected: chosen.has(field.id) } : field) })));
+    this.personChoices.update(choices => new Map(choices).set(key, value));
+    this.advanceCompletedSource();
+    const field = this.selectedFields().find(item => chosen.has(item.id));
+    if (field) this.focusConsolidatedField(field.sourceId, field.id);
+    this.saveErrorMessage.set(null);
+  }
+
+  private removePersonEvidence(sourceId: string, fieldId: string): void {
+    const group = this.differences().find(item => item.options.some(option => option.ids.includes(fieldId)));
+    // Un valor en conflicto es una decisión atómica: al quitarlo se vuelve a
+    // abrir la decisión completa, incluso si estaba acreditado por varias fuentes.
+    const ids = new Set(group ? group.options.flatMap(option => option.ids) : [fieldId]);
+    this.sources.update(sources => sources.map(source => ({ ...source, fields: source.fields.map(field =>
+      ids.has(field.id) ? { ...field, selected: false } : field) })));
+    if (group) {
+      this.personChoices.update(choices => { const next = new Map(choices); next.delete(group.key); return next; });
+    }
+    this.focusAvailableField(sourceId, fieldId);
+    this.saveErrorMessage.set(null);
+  }
+
+  private personSummaryKey(field: SelectedProfileFieldViewModel): string {
+    return JSON.stringify([this.groupByEvidence().get(field.id), personPath(field.code), field.sourceValue ?? field.value]);
+  }
+  private readonly groupByEvidence = computed(() => new Map(this.reviewGroups().flatMap(group =>
+    group.options.flatMap(option => option.ids.map(id => [id, group.key] as const)))));
+
+  private submissionIds(): string[] {
+    return this.personReview()
+      ? [...new Set(this.selectedFields().map(field => field.id))]
+      : buildConsolidationEvidenceIds(this.selectedPersonalFields());
+  }
   readonly selectedDataLabel = computed(() => this.profileEntity() === 'Vehicle' ? 'Datos del vehículo'
     : this.profileEntity() === 'Weapon' ? 'Datos del arma' : 'Datos personales');
   readonly profileStatus = signal('');
@@ -335,7 +471,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   ];
 
   readonly selectedSource = computed<ProfileSourceViewModel | null>(() => {
-    const items = this.workSources().length ? this.workSources() : this.sources();
+    const items = this.workSources();
     if (!items.length) {
       return null;
     }
@@ -360,11 +496,14 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   );
 
   readonly selectedPersonalFields = computed(() =>
-    this.selectedFields().filter((field) => !isAddressField(field))
+    this.personReview() ? this.selectedFields() : this.selectedFields().filter((field) => !isAddressField(field))
   );
 
   readonly selectedAddressFields = computed(() =>
-    this.selectedFields().filter(isAddressField)
+    this.personReview() ? this.sources().filter(source => source.fields.some(field => field.selected)).flatMap(source => source.fields
+      .filter(field => /^address(es\[|\.)/.test(personPath(field.code)))
+      .map(field => ({ ...field, sourceId: source.id, sourceTitle: source.title, sourceCode: source.code, sourceColor: source.color })))
+      : this.selectedFields().filter(isAddressField)
   );
 
   readonly selectedAddresses = computed<ConsolidatedAddressViewModel[]>(() =>
@@ -380,7 +519,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   readonly uniqueSelectedData = computed(() => {
     const grouped = new Map<string, { label: string; value: string; sources: string[] }>();
     for (const field of this.selectedFields()) {
-      const key = `${getConsolidationDatumKey(field)}|${field.value.trim().toUpperCase()}`;
+      const key = this.personReview() ? this.personSummaryKey(field) : `${getConsolidationDatumKey(field)}|${field.value.trim().toUpperCase()}`;
       const current = grouped.get(key);
       if (current) {
         if (!current.sources.includes(field.sourceTitle)) current.sources.push(field.sourceTitle);
@@ -397,7 +536,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   readonly canCreateProfile = computed(() =>
     this.canModifyProfile() && !this.isLoading() &&
     this.sources().length > 0 && this.selectedPersonalFields().length > 0 &&
-    this.remainingRequired() === 0
+    (this.personReview() ? this.pendingPerson() === 0 : this.remainingRequired() === 0)
   );
   readonly completedLabel = computed(() => `${this.totalSelected()} datos únicos · ${this.selectedEvidenceCount()} evidencias`);
   readonly completionPercent = computed(() => this.totalAvailable() > 0
@@ -501,14 +640,14 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
 
   // Una sola tarjeta por valor único, con todas las evidencias/procedencias.
   readonly selectedPersonalGroups = computed(() => {
-    const grouped = new Map<string, { label: string; value: string; evidences: SelectedProfileFieldViewModel[] }>();
+    const grouped = new Map<string, { key: string; label: string; value: string; evidences: SelectedProfileFieldViewModel[] }>();
     for (const field of this.selectedPersonalFields()) {
-      const key = `${getConsolidationDatumKey(field)}|${field.value.trim().toUpperCase()}`;
+      const key = this.personReview() ? this.personSummaryKey(field) : `${getConsolidationDatumKey(field)}|${field.value.trim().toUpperCase()}`;
       const current = grouped.get(key);
       if (current) {
         current.evidences.push(field);
       } else {
-        grouped.set(key, {label: field.label.replace(/ · Registro \d+$/i, ''), value: field.value, evidences: [field]});
+        grouped.set(key, {key, label: field.label.replace(/ · Registro \d+$/i, ''), value: field.value, evidences: [field]});
       }
     }
     return [...grouped.values()];
@@ -597,6 +736,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       return;
     }
 
+    this.personChoices.set(new Map());
     this.documents.reset();
     this.isLoading.set(true);
     this.errorMessage.set(null);
@@ -658,8 +798,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
             ? mapPersistedConsolidation(viewModel.sources, persisted)
             : viewModel.sources;
           this.sources.set(sources);
-          this.selectedSourceId.set(this.workSources()[0]?.id ?? '');
-          this.links.set(viewModel.links);
+          this.resultLinks.set(viewModel.links);
           this.activeLinkGroupId.set(null);
           this.fileSources.set(viewModel.sources);
           this.unavailablePhotos.set(new Set());
@@ -667,6 +806,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
           const entityType = normalizedDetail.entityType?.toLowerCase();
           this.profileEntity.set(entityType === 'vehicle' ? 'Vehicle'
             : entityType === 'weapon' ? 'Weapon' : 'Person');
+          this.selectedSourceId.set(this.workSources()[0]?.id ?? '');
           // Si el detalle omite el nombre pero el resumen Person v2 lo entregó,
           // recuperar sólo el card de ESTE resultId (nunca buscar por nombre).
           const summary = this.searchState.page()?.searchId === this.searchId
@@ -876,15 +1016,26 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   }
 
   getSelectedSourceCount(source: ProfileSourceViewModel): number {
-    return countSelectedSlots(source.fields);
+    return this.personReview() ? source.fields.filter(field => field.selected).length : countSelectedSlots(source.fields);
+  }
+
+  getPendingOrdinarySourceCount(source: ProfileSourceViewModel): number {
+    return source.fields.filter(field => this.ordinaryPersonIds().has(field.id) && !field.selected).length;
+  }
+
+  getPendingSourceConflictCount(source: ProfileSourceViewModel): number {
+    const keys = this.pendingConflictsByEvidence();
+    return new Set(source.fields.flatMap(field => keys.has(field.id) ? [keys.get(field.id)!] : [])).size;
   }
 
   getRemainingSourceCount(source: ProfileSourceViewModel): number {
-    return countSelectableSlots(source.fields) - countSelectedSlots(source.fields);
+    return this.personReview() ? this.getPendingOrdinarySourceCount(source) + this.getPendingSourceConflictCount(source)
+      : countSelectableSlots(source.fields) - countSelectedSlots(source.fields);
   }
 
   getDisplayableSourceCount(source: ProfileSourceViewModel): number {
-    return countSelectableSlots(source.fields);
+    return this.personReview() ? source.fields.filter(field => this.ordinaryPersonIds().has(field.id)).length
+      : countSelectableSlots(source.fields);
   }
 
   toggleField(fieldId: string): void {
@@ -942,6 +1093,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
 
   removeSelectedField(sourceId: string, fieldId: string): void {
     if (!this.canModifyProfile()) return;
+    if (this.personReview()) { this.removePersonEvidence(sourceId, fieldId); return; }
     this.sources.update((sources) =>
       sources.map((source) =>
         source.id !== sourceId
@@ -1035,6 +1187,17 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   selectAllSources(): void {
     if (!this.canModifyProfile()) return;
     if (!this.sources().length || this.isSaving() || this.accepted()) return;
+    if (this.personReview()) {
+      // Nunca decidir un conflicto por una selección masiva; preservar decisiones manuales.
+      const allowed = this.ordinaryPersonIds();
+      this.sources.update(sources => sources.map(source => ({ ...source, fields: source.fields.map(field =>
+        allowed.has(field.id) ? { ...field, selected: true } : field) })));
+      this.advanceCompletedSource();
+      this.consolidatedFieldPageIndex.set(0);
+      this.addressPageIndex.set(0);
+      this.saveErrorMessage.set(null);
+      return;
+    }
     this.sources.update(sources => sources.map(source => {
       const chosen = new Set<string>();
       const chosenIds = new Set<string>();
@@ -1047,6 +1210,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       }
       return { ...source, fields: source.fields.map(field => ({ ...field, selected: chosenIds.has(field.id) })) };
     }));
+    this.advanceCompletedSource();
     this.sourceFieldPageIndex.set(0);
     this.saveErrorMessage.set(null);
     this.accepted.set(false);
@@ -1065,9 +1229,12 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       }))
     );
 
+    if (this.personReview()) this.personChoices.set(new Map());
+    this.advanceCompletedSource();
     this.sourceFieldPageIndex.set(0);
     this.consolidatedFieldPageIndex.set(0);
     this.addressPageIndex.set(0);
+    this.saveErrorMessage.set(null);
     this.accepted.set(false);
   }
 
@@ -1142,9 +1309,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       return;
     }
 
-    const selectedEvidenceIds = buildConsolidationEvidenceIds(
-      this.selectedPersonalFields()
-    );
+    const selectedEvidenceIds = this.submissionIds();
 
     if (!selectedEvidenceIds.length) {
       this.saveErrorMessage.set('No hay evidencias seleccionadas para guardar el perfil.');
@@ -1190,7 +1355,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
     if (!this.showCreateConfirmation() || !this.searchId || !this.resultId || !this.canCreateProfile()) {
       return;
     }
-    const selectedEvidenceIds = buildConsolidationEvidenceIds(this.selectedPersonalFields());
+    const selectedEvidenceIds = this.submissionIds();
     if (!selectedEvidenceIds.length) {
       this.cancelCreateConfirmation();
       this.saveErrorMessage.set('No hay evidencias seleccionadas para guardar el perfil.');
@@ -1374,7 +1539,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       return;
     }
 
-    if (isAddressField(field)) {
+    if (!this.personReview() && isAddressField(field)) {
       const addressIndex = this.selectedAddresses().findIndex((address) =>
         address.fields.some(
           (item) => item.sourceId === sourceId && item.id === fieldId
@@ -1386,8 +1551,8 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       return;
     }
 
-    const fieldIndex = this.selectedPersonalFields().findIndex(
-      (item) => item.sourceId === sourceId && item.id === fieldId
+    const fieldIndex = this.selectedPersonalGroups().findIndex(group =>
+      group.evidences.some(item => item.sourceId === sourceId && item.id === fieldId)
     );
     this.consolidatedFieldPageIndex.set(
       fieldIndex >= 0
@@ -1426,7 +1591,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   private clearProfileData(): void {
     this.sources.set([]);
     this.selectedSourceId.set('');
-    this.links.set([]);
+    this.resultLinks.set([]);
     this.activeLinkGroupId.set(null);
     this.photos.set([]);
     this.fileSources.set([]);
@@ -1446,6 +1611,12 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       // No exponer mensajes del servicio sobre access/refresh token al usuario.
       if (error.status === 401) return 'Tu sesión venció. Inicia sesión nuevamente.';
       if (error.status === 403) return 'No tienes permisos para realizar esta operación.';
+      if (error.status === 400) {
+        const body = JSON.stringify(error.error ?? '');
+        if (/CONSOLIDATION_(ATTRIBUTE_CONFLICT|SOURCE_REPEATED)/.test(body)) {
+          return 'El Motor rechazó la selección por valores incompatibles o evidencias repetidas de una fuente. Revisa los valores y sus registros. Si el conflicto corresponde a colecciones distintas, requiere revisión del Motor.';
+        }
+      }
       const apiMessage = this.readApiErrorMessage(error.error);
       if (apiMessage) {
         return apiMessage;
@@ -1633,8 +1804,9 @@ function buildAddressGroups(
 
   fields.forEach((field) => {
     const recordMatch = / · Registro (\d+)$/i.exec(field.label);
-    const recordNumber = recordMatch?.[1] ?? '1';
-    const key = `${field.sourceId}|${recordNumber}`;
+    const recordNumber = recordMatch?.[1] ?? String(field.recordIndex + 1);
+    const addressIndex = /^addresses\[(\d+)\]/.exec(personPath(field.code))?.[1];
+    const key = `${field.sourceId}|${recordNumber}|${addressIndex ?? 'single'}`;
     const existing = groups.get(key);
 
     if (existing) {

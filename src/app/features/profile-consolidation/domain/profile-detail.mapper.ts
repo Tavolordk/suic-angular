@@ -1,3 +1,4 @@
+import { personPath, isRecordAttribute } from './person-selection';
 import {
   SearchResultDetailResponse,
   SearchResultEvidenceDto,
@@ -175,13 +176,14 @@ export function mapSearchResultDetail(
 ): ProfileDetailViewModel {
   const sourceGroups = detail.sourceGroups ?? [];
   const sources = sourceGroups
-    .map(mapSourceGroup)
+    .map((group, i) => mapSourceGroup(group, i, !detail.entityType || detail.entityType.toLowerCase() === 'person'))
     .filter((source) => source.fields.length > 0);
   const evidence = collectEvidence(sourceGroups);
   // Los vínculos del perfil se obtienen exclusivamente de linkGroups.
   // No se infieren desde sourceGroups, contadores de tarjetas ni datos simulados.
+  const resolveOriginSource = indexOriginSources(sourceGroups);
   const links = (detail.linkGroups ?? [])
-    .map(mapLinkGroup)
+    .map((group, index) => mapLinkGroup(group, index, resolveOriginSource))
     .filter((group) => group.count > 0 || group.items.length > 0);
   const photos = mapPhotos(sourceGroups);
   const entityType = normalizeCode(detail.entityType || '');
@@ -223,7 +225,8 @@ export function mapSearchResultDetail(
 
 function mapSourceGroup(
   group: SearchResultSourceGroupDto,
-  sourceIndex: number
+  sourceIndex: number,
+  person: boolean
 ): ProfileSourceViewModel {
   const sourceCode = group.sourceCode?.trim() || '';
   const sourceName = group.sourceName?.trim() || '';
@@ -242,7 +245,7 @@ function mapSourceGroup(
         recordIndex,
         evidenceIndex,
         records.length,
-        true
+        person, true
       );
       if (field) {
         fields.push(field);
@@ -256,7 +259,7 @@ function mapSourceGroup(
         recordIndex,
         evidenceIndex,
         records.length,
-        false
+        person, false
       );
       if (field) {
         fields.push(field);
@@ -285,6 +288,7 @@ function mapEvidenceField(
   recordIndex: number,
   evidenceIndex: number,
   recordCount: number,
+  person: boolean,
   isIdentifier: boolean
 ): ProfileFieldViewModel | null {
   const rawValue = evidence.value?.trim() || '';
@@ -293,7 +297,7 @@ function mapEvidenceField(
   }
 
   const rawCode = evidence.code?.trim() || 'dato';
-  if (shouldHideField(rawCode, rawValue)) {
+  if (!(person && isRecordAttribute(personPath(rawCode))) && shouldHideField(rawCode, rawValue)) {
     return null;
   }
 
@@ -305,6 +309,8 @@ function mapEvidenceField(
     id:
       evidenceId ||
       `${sourceIndex}-${recordIndex}-${isIdentifier ? 'identifier' : 'attribute'}-${evidenceIndex}`,
+    hasEvidenceId: Boolean(evidenceId),
+    sourceValue: rawValue,
     code: rawCode,
     label: addRecordSuffix(baseLabel, recordIndex, recordCount),
     value: formatEvidenceValue(normalizedCode, rawValue),
@@ -455,14 +461,53 @@ function collectEvidence(
   );
 }
 
+interface LinkOrigin { sourceCode?: string | null; sourceName?: string | null; sourceRecordId?: string | null }
+type ResolveOrigin = (origin: LinkOrigin) => { id: string; title: string } | undefined;
+
+function indexOriginSources(groups: SearchResultSourceGroupDto[]): ResolveOrigin {
+  const index = new Map<string, { id: string; title: string } | null>();
+  const key = (value?: string | null) => value?.trim().toUpperCase() ?? '';
+  groups.forEach((group, i) => {
+    const title = group.sourceCode?.trim() || group.sourceName?.trim() || `Fuente ${i + 1}`;
+    const source = { id: createSourceId(title, i), title };
+    const add = (prefix: string, value: string) => {
+      if (!value) return;
+      const lookup = prefix + value;
+      if (!index.has(lookup)) index.set(lookup, source);
+      else if (index.get(lookup)?.id !== source.id) index.set(lookup, null);
+    };
+    add('code:', key(group.sourceCode));
+    add('name:', key(group.sourceName));
+    for (const record of group.records ?? []) add('record:', record.sourceRecordId?.trim() ?? '');
+  });
+  return origin => index.get('code:' + key(origin.sourceCode))
+    ?? index.get('name:' + key(origin.sourceName))
+    ?? index.get('record:' + (origin.sourceRecordId?.trim() ?? '')) ?? undefined;
+}
+
+export function linksForSelectedSources(groups: ProfileLinkGroupViewModel[], sources: ProfileSourceViewModel[]): ProfileLinkGroupViewModel[] {
+  const active = new Set(sources.filter(source => source.fields.some(field => field.selected)).map(source => source.id));
+  return groups.flatMap(group => {
+    if (group.kind === 'other') return [group];
+    const items = group.items.flatMap(item => {
+      const origins = item.sources.filter(origin => origin.profileSourceId && active.has(origin.profileSourceId));
+      if (!origins.length) return [];
+      const fields = item.fields.filter(field => !field.originSourceIds || field.originSourceIds.some(id => active.has(id)));
+      return [{ ...item, sources: origins, fields }];
+    });
+    return items.length ? [{ ...group, items, count: items.length, label: resolveLinkLabel(group.entityType, items.length) }] : [];
+  });
+}
+
 function mapLinkGroup(
   group: SearchResultLinkGroupDto,
-  index: number
+  index: number,
+  resolveOrigin: ResolveOrigin
 ): ProfileLinkGroupViewModel {
   const entityType = group.entityType?.trim() || 'Relacionado';
   const kind = resolveLinkKind(entityType);
   const items = (group.items ?? [])
-    .map((item, itemIndex) => mapLinkItem(item, index, itemIndex, kind))
+    .map((item, itemIndex) => mapLinkItem(item, index, itemIndex, kind, resolveOrigin))
     .filter((item) => item.fields.length > 0 || item.sources.length > 0);
 
   // El número mostrado en el chip sale de linkGroups[].count.
@@ -485,7 +530,8 @@ function mapLinkItem(
   item: SearchResultLinkItemDto,
   groupIndex: number,
   itemIndex: number,
-  kind: ProfileLinkKind
+  kind: ProfileLinkKind,
+  resolveOrigin: ResolveOrigin
 ): ProfileLinkItemViewModel {
   const fields: ProfileLinkFieldViewModel[] = [];
   const evidence = [
@@ -502,6 +548,9 @@ function mapLinkItem(
     }
 
     fields.push({
+      originSourceIds: entry.origins?.length
+        ? entry.origins.flatMap(origin => { const source = resolveOrigin(origin); return source ? [source.id] : []; })
+        : undefined,
       id: `link-${groupIndex}-${itemIndex}-field-${evidenceIndex}`,
       label: resolveFieldLabel(rawCode),
       value: formatEvidenceValue(normalizeCode(rawCode), rawValue)
@@ -541,7 +590,7 @@ function mapLinkItem(
     id: `link-${groupIndex}-${itemIndex}`,
     backendLinkId: item.linkId,
     fields: deduplicateLinkFields(fields),
-    sources: mapLinkSources(item, groupIndex, itemIndex)
+    sources: mapLinkSources(item, groupIndex, itemIndex, resolveOrigin)
   };
 }
 
@@ -610,7 +659,8 @@ function findVehiclePlateInObject(value: unknown, visited = new Set<object>()): 
 function mapLinkSources(
   item: SearchResultLinkItemDto,
   groupIndex: number,
-  itemIndex: number
+  itemIndex: number,
+  resolveOrigin: ResolveOrigin
 ): ProfileLinkSourceViewModel[] {
   const seen = new Set<string>();
   const evidence = [
@@ -626,8 +676,9 @@ function mapLinkSources(
   ];
 
   return origins.flatMap((origin, originIndex) => {
-    const label = origin.sourceCode?.trim() || origin.sourceName?.trim() || '';
-    const normalized = normalizeCode(label);
+    const source = resolveOrigin(origin);
+    const label = source?.title || origin.sourceCode?.trim() || origin.sourceName?.trim() || '';
+    const normalized = source?.id || normalizeCode(label);
 
     if (!label || seen.has(normalized)) {
       return [];
@@ -635,6 +686,7 @@ function mapLinkSources(
 
     seen.add(normalized);
     return [{
+      profileSourceId: source?.id,
       id: `link-${groupIndex}-${itemIndex}-source-${originIndex}`,
       label,
       color: colorForLabel(label)
@@ -645,16 +697,16 @@ function mapLinkSources(
 function deduplicateLinkFields(
   fields: ProfileLinkFieldViewModel[]
 ): ProfileLinkFieldViewModel[] {
-  const seen = new Set<string>();
-
-  return fields.filter((field) => {
-    const key = `${normalizeCode(field.label)}|${field.value}`;
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
+  const unique = new Map<string, ProfileLinkFieldViewModel>();
+  for (const field of fields) {
+    const key = JSON.stringify([field.label, field.value]);
+    const previous = unique.get(key);
+    if (previous) {
+      previous.originSourceIds = previous.originSourceIds && field.originSourceIds
+        ? [...new Set([...previous.originSourceIds, ...field.originSourceIds])] : undefined;
+    } else unique.set(key, { ...field });
+  }
+  return [...unique.values()];
 }
 
 function colorForLabel(label: string): string {
@@ -1009,7 +1061,7 @@ function deduplicateFields(
   const seen = new Set<string>();
 
   return fields.filter((field) => {
-    const key = `${field.recordIndex}|${field.code}|${field.label}|${field.value}`;
+    const key = `${field.recordIndex}|${field.code}|${field.label}|${field.sourceValue ?? field.value}|${field.hasEvidenceId}`;
     if (seen.has(key)) {
       return false;
     }

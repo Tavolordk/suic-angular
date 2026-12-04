@@ -610,15 +610,18 @@
 .source-card, .selection-source { grid-template-columns: auto minmax(0, 1fr) auto; }
 .source-card__avatar, .selection-source__avatar,
 .address-list__actions .selected-field__source-avatar {
-  width: auto;
-  min-width: 44px;
-  height: auto;
-  aspect-ratio: 1;
+  box-sizing: border-box;
+  width: 52px;
+  min-width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
   justify-self: start;
-  padding: 5px;
+  padding: 0;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
   white-space: nowrap;
 }
-.long-source-code { font-size: 10px; }
 @media (max-width: 900px) {
   .source-card, .selection-source { grid-template-columns: auto minmax(0, 1fr); }
   .profile-heading-sticky { min-height: 0; gap: 6px; padding: 8px 12px; }
@@ -846,3 +849,98 @@
 .document-thumbnail { width: 100%; cursor: zoom-in; }
 .document-thumbnail img { width: 100%; height: clamp(110px, 24vh, 220px); object-fit: contain; }
 .document-source { background: #315364; }
+
+
+/* Conflicts are part of the original source panel, not a new modal or tab. */
+.source-conflicts { margin: 12px; padding-top: 12px; border-top: 1px solid rgba(202, 213, 226, .72); min-width: 0; }
+.source-conflicts .selection-counter { margin: 0; padding-inline: 0; flex-wrap: wrap; }
+.source-conflicts .selection-source-explanation { margin-inline: 0; }
+.source-conflict-group { min-width: 0; margin: 10px 0; padding: 0; border: 0; }
+.source-conflict-group legend { max-width: 100%; margin-bottom: 6px; font-size: 12px; font-weight: 800; color: inherit; overflow-wrap: anywhere; }
+.source-conflict-group .selection-fields { padding: 0; }
+.source-conflict-group .source-conflict-option { grid-template-columns: 20px minmax(0, 1fr); height: auto; }
+.source-conflict-option input { margin: 0; accent-color: #223544; }
+.source-conflict-option .source-conflict-value { display: grid; gap: 4px; white-space: normal; overflow-wrap: anywhere; }
+.source-conflict-value small { font-size: 10px; font-weight: 500; white-space: normal; }
+.person-field-value { display: block; white-space: normal; overflow-wrap: anywhere; }
+/* Let the existing panel scroll as one unit when conflicts are below the sources. */
+.profile-card--sources .panel-body:has(.source-conflicts) .profile-sources { height: auto; max-height: none; overflow: visible !important; }
+.profile-card--sources .panel-body:has(.source-conflicts) .profile-carousel__page--sources { height: auto; }
+
+/* Transferencia visual reversible sin cambiar el diseño de las tarjetas. */
+@media (prefers-reduced-motion: no-preference) {
+  .spm-source-enter { animation: spm-source-in 220ms cubic-bezier(.2,.75,.25,1) both; }
+  .spm-source-leave { animation: spm-source-out 180ms ease-in both; pointer-events: none; }
+  .spm-transfer-enter { animation: spm-transfer-in 240ms cubic-bezier(.2,.75,.25,1) both; }
+  .spm-transfer-leave { animation: spm-transfer-out 180ms ease-in both; pointer-events: none; }
+  .spm-return-enter { animation: spm-return-in 220ms ease-out both; }
+  .spm-return-leave { animation: spm-return-out 180ms ease-in both; pointer-events: none; }
+  @keyframes spm-source-in { from { opacity: 0; transform: translateY(-8px) scale(.97); } to { opacity: 1; transform: none; } }
+  @keyframes spm-source-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-8px) scale(.97); } }
+  @keyframes spm-transfer-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+  @keyframes spm-transfer-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(14px); } }
+  @keyframes spm-return-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+  @keyframes spm-return-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateX(-14px); } }
+}
+.selected-field__remove:disabled { opacity: .45; cursor: default; }
+
+/* El dato agrupado y sus procedencias tienen filas independientes. Nunca se
+   reduce el ancho del dato a cero por la cantidad de evidencias disponibles. */
+.profile-card--consolidated .selected-fields-carousel .selected-fields {
+  grid-template-rows: none;
+  grid-auto-rows: auto;
+  max-height: none;
+  overflow: visible !important;
+}
+
+.profile-card--consolidated .selected-fields-carousel .selected-field--grouped {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+  height: auto;
+  gap: 8px;
+}
+
+.profile-card--consolidated .selected-field--grouped > div:first-child {
+  min-width: 0;
+  gap: 2px;
+}
+
+.profile-card--consolidated .selected-field--grouped > div:first-child > :is(span, strong, small) {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.profile-card--consolidated .selected-field--grouped .selected-field__sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  gap: 6px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(202, 213, 226, .58);
+}
+
+.profile-card--consolidated .selected-field--grouped .selected-field__source {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+.profile-card--consolidated .selected-field--grouped .selected-field__source > :is(small, span) {
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.profile-card--consolidated .selected-field--grouped .selected-field__source > button {
+  flex: 0 0 auto;
+}
