@@ -349,7 +349,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
         const blockName = block?.replace(/^license$/, 'Licencia').replace(/^employment$/, 'Adscripción')
           .replace(/^mandamiento$/, 'Mandamiento').replace(/^expedientes\[(\d+)\]$/, (_, n) => 'Expediente ' + (Number(n) + 1))
           .replace(/^locations\[(\d+)\]$/, (_, n) => 'Ubicación ' + (Number(n) + 1));
-        const row = rows.get(key) ?? { key, label: blockName ? blockName + ' · Registro ' + (field.recordIndex + 1) : group.label,
+        const row = rows.get(key) ?? { key, label: blockName ? blockName + (source.recordCount > 1 ? ' · Registro ' + (field.recordIndex + 1) : '') : group.label,
           values: [], ids: [], selected: true };
         row.ids.push(id);
         const display = block ? field.label.replace(/ · Registro \d+$/i, '') + ' · ' + field.value : group.options[0].label;

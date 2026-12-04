@@ -28,7 +28,7 @@ export function personGroups(sources: ProfileSourceViewModel[]): Group[] {
     if (!option.sources.includes(source.code)) {
       option.sources.push(source.code);
       option.ids.push(...fields.map(field => field.id));
-      option.origins.push(source.title + ' · Registro ' + (fields[0].recordIndex + 1));
+      option.origins.push(source.title + (source.recordCount > 1 ? ' · Registro ' + (fields[0].recordIndex + 1) : ''));
     }
   }
   for (const source of sources) {
@@ -70,7 +70,7 @@ export function personGroups(sources: ProfileSourceViewModel[]): Group[] {
           if (record.every(f => block.get(personPath(f.code)) === (f.sourceValue ?? f.value))) {
             option.ids.push(...record.map(f => f.id));
             option.sources.push(source.code);
-            option.origins.push(source.title + ' · Registro ' + (index + 1));
+            option.origins.push(source.title + (source.recordCount > 1 ? ' · Registro ' + (index + 1) : ''));
             break;
           }
         }

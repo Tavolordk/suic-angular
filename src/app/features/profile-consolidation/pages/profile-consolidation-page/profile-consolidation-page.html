@@ -310,6 +310,7 @@
                                 }
                             </p>
                             <div class="source-record-controls">
+                                @if (source.recordCount > 1) {
                                 <label>Filtrar por registro
                                     <select [value]="sourceRecordIndex()" (change)="changeSourceRecord($any($event.target).value)">
                                         <option value="-1">Todos los registros</option>
@@ -318,6 +319,7 @@
                                         }
                                     </select>
                                 </label>
+                                }
                                 <label>Buscar campos o valores
                                     <input type="search" placeholder="Nombre, CURP, placa..." [value]="sourceFieldQuery()"
                                         (input)="changeSourceFieldQuery($any($event.target).value)" />
@@ -380,7 +382,7 @@
                                     <i class="fa-solid fa-circle-check"></i>
                                     <div>
                                         <strong>{{ readOnlySources() ? 'Sin evidencias para este filtro.' : getRemainingSourceCount(source) === 0 ? 'Todos los datos seleccionables de esta fuente están incluidos.' : 'Sin datos pendientes para este filtro.' }}</strong>
-                                        <span>{{ readOnlySources() ? 'Elige otro registro o elimina el texto del filtro.' : getRemainingSourceCount(source) === 0 ? 'Para cambiarlos, quita un dato del perfil consolidado.' : 'Elige otro registro o elimina el texto del filtro.' }}</span>
+                                        <span>{{ readOnlySources() ? (source.recordCount > 1 ? 'Elige otro registro o elimina el texto del filtro.' : 'Elimina el texto del filtro.') : getRemainingSourceCount(source) === 0 ? 'Para cambiarlos, quita un dato del perfil consolidado.' : (source.recordCount > 1 ? 'Elige otro registro o elimina el texto del filtro.' : 'Elimina el texto del filtro.') }}</span>
                                     </div>
                                 </div>
                                 } @else {
@@ -684,10 +686,10 @@
                                             <div class="selected-field__sources" aria-label="Fuentes que aportan el dato">
                                                 @for (field of group.evidences; track field.sourceId + field.id) {
                                                 <span class="selected-field__source" animate.enter="spm-transfer-enter" animate.leave="spm-return-leave">
-                                                    <small [style.background]="field.sourceColor" [title]="field.sourceTitle">{{ field.sourceCode }}</small> @if (personReview()) { <span>Registro {{ field.recordIndex + 1 }}</span> }
+                                                    <small [style.background]="field.sourceColor" [title]="field.sourceTitle + (personReview() ? ' · Registro ' + (field.recordIndex + 1) : '')">{{ field.sourceCode }}</small>
                                                     @if (!readOnlySources()) {
                                                     <button type="button" class="selected-field__remove" [disabled]="!canModifyProfile()" title="Quitar dato del perfil consolidado"
-                                                        [attr.aria-label]="'Quitar ' + field.label + ' de ' + field.sourceTitle"
+                                                        [attr.aria-label]="'Quitar ' + field.label + ' de ' + field.sourceTitle + (personReview() ? ' · Registro ' + (field.recordIndex + 1) : '')"
                                                         (click)="removeSelectedField(field.sourceId, field.id)">
                                                         <i class="fa-solid fa-xmark"></i>
                                                     </button>
