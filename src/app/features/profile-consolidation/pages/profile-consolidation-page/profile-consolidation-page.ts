@@ -1,3 +1,4 @@
+import { ProfileVisibilityPreview } from '../../../../core/infrastructure/consolidated-profiles-api/profile-visibility-preview.service';
 import { personGroups, personPath } from '../../domain/person-selection';
 import { ResultDocuments } from '../../../../core/infrastructure/search-api/result-documents';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -185,6 +186,8 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   readonly errorMessage = signal<string | null>(null);
   readonly saveErrorMessage = signal<string | null>(null);
   readonly saveSuccessMessage = signal<string | null>(null);
+  private readonly visibilityPreview = inject(ProfileVisibilityPreview);
+  readonly publicProfile = signal(true);
   readonly showCreateConfirmation = signal(false);
   @ViewChild('confirmCreateButton') private confirmCreateButton?: ElementRef<HTMLButtonElement>;
   @ViewChild('createProfileDialog') private createProfileDialog?: ElementRef<HTMLElement>;
@@ -314,6 +317,37 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   readonly differences = computed(() => this.reviewGroups().filter(group => group.options.length > 1));
   readonly unresolvedPersonGroups = computed(() => this.differences().filter(g => !this.personChoices().has(g.key)));
   readonly pendingPerson = computed(() => this.unresolvedPersonGroups().length);
+  readonly needsConflictReview = computed(() => this.personReview() && this.canModifyProfile() &&
+    !this.isLoading() && this.pendingPerson() > 0);
+
+  focusPendingConflict(): void {
+    if (!this.isBrowser || this.destroyed || !this.needsConflictReview()) return;
+    const transition = this.panelAnimations.get('sources');
+    if (transition) {
+      const retryFocus = () => this.focusPendingConflict();
+      void transition.finished.then(retryFocus, retryFocus);
+      return;
+    }
+    if (!this.visiblePanels().includes('sources')) {
+      this.visiblePanels.update(panels => ['sources', ...panels]);
+    }
+    requestAnimationFrame(() => {
+      if (this.destroyed || !this.needsConflictReview()) return;
+      const section = document.getElementById('source-conflicts');
+      const first = section?.querySelector<HTMLInputElement>('input[type="radio"]:not(:disabled)');
+      if (!section || !first) return;
+      first.focus({ preventScroll: true });
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+      const height = section.closest('.panel-body')?.clientHeight ?? window.innerHeight;
+      const offset = first.getBoundingClientRect().top - section.getBoundingClientRect().top;
+      if (offset + 48 > height) {
+        first.scrollIntoView({ block: 'center', inline: 'nearest', behavior });
+      } else {
+        section.scrollIntoView({ block: 'start', inline: 'nearest', behavior });
+      }
+    });
+  }
+
   private readonly pendingConflictsByEvidence = computed(() => new Map(this.unresolvedPersonGroups().flatMap(group =>
     group.options.flatMap(option => option.ids.map(id => [id, group.key] as const)))));
   // Los conflictos se resuelven exclusivamente en la primera tarjeta.
@@ -743,6 +777,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
     this.saveErrorMessage.set(null);
     this.saveSuccessMessage.set(null);
     this.showCreateConfirmation.set(false);
+    this.publicProfile.set(true);
     this.consolidatedProfileId.set('');
     this.consolidatedLoadMessage.set(null);
     this.isConsolidated.set(this.routeResultKind === 'ConsolidatedProfile');
@@ -792,6 +827,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
           this.consolidatedLoadMessage.set(warning);
           this.consolidatedProfileId.set(persisted?.profileId || detail.consolidatedProfile?.profileId
             || (this.isConsolidated() ? this.routeConsolidatedProfileId : ''));
+          this.publicProfile.set(this.visibilityPreview.isPublic(this.consolidatedProfileId()));
           this.consolidatedVersionNumber.set(persisted?.versionNumber
             || detail.consolidatedProfile?.versionNumber || this.routeVersionNumber);
           const sources = persisted && this.isConsolidated()
@@ -1195,6 +1231,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       this.advanceCompletedSource();
       this.consolidatedFieldPageIndex.set(0);
       this.addressPageIndex.set(0);
+      if (this.needsConflictReview()) this.focusPendingConflict();
       this.saveErrorMessage.set(null);
       return;
     }
@@ -1302,6 +1339,10 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   }
 
   accept(): void {
+    if (this.needsConflictReview()) {
+      this.focusPendingConflict();
+      return;
+    }
     if (!this.searchId || !this.resultId || !this.canCreateProfile()) {
       this.saveErrorMessage.set(this.remainingRequired() > 0
         ? `Falta seleccionar ${this.remainingRequired()} ${this.remainingRequired() === 1 ? 'dato' : 'datos'} de las fuentes antes de crear el perfil.`
@@ -1336,7 +1377,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   @HostListener('document:keydown.tab', ['$event'])
   trapCreateConfirmationFocus(event: Event): void {
     if (!this.showCreateConfirmation() || !(event instanceof KeyboardEvent)) return;
-    const buttons = this.createProfileDialog?.nativeElement.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+    const buttons = this.createProfileDialog?.nativeElement.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)');
     if (!buttons?.length) return;
     const first = buttons[0];
     const last = buttons[buttons.length - 1];
@@ -1352,6 +1393,11 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   confirmCreateProfile(): void {
     // Volver a validar en el momento de confirmar evita envíos duplicados
     // o datos desactualizados si cambió la selección.
+    if (this.showCreateConfirmation() && this.needsConflictReview()) {
+      this.cancelCreateConfirmation();
+      this.focusPendingConflict();
+      return;
+    }
     if (!this.showCreateConfirmation() || !this.searchId || !this.resultId || !this.canCreateProfile()) {
       return;
     }
@@ -1362,6 +1408,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       return;
     }
     this.cancelCreateConfirmation();
+    const publicProfile = this.publicProfile();
     const request: ConsolidateProfileRequest = { selectedEvidenceIds };
 
     this.isSaving.set(true);
@@ -1390,8 +1437,11 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
       .subscribe({
         next: ({ profile, message }) => {
           this.consolidatedProfileId.set(profile.profileId);
+          this.visibilityPreview.remember(profile.profileId, publicProfile);
+          this.consolidatedVersionNumber.set(profile.versionNumber);
           if (this.searchState.page()?.searchId === this.searchId) {
             this.pivotRegistry.recordConsolidation(this.searchState.pivotContext(), this.searchId, this.resultId, profile);
+            this.reflectCreatedProfile(profile);
           }
           this.accepted.set(true);
           this.saveSuccessMessage.set(message);
@@ -1402,6 +1452,23 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
           this.saveErrorMessage.set(this.extractErrorMessage(error));
         }
       });
+  }
+
+  /** Reflejar el POST exitoso al regresar al listado sin duplicar ni emparejar por nombre. */
+  private reflectCreatedProfile(profile: ConsolidatedProfileResponse): void {
+    const page = this.searchState.page();
+    if (!page || page.searchId !== this.searchId || this.searchState.historicalSearchId()) return;
+    const original = page.items?.find(item => item.resultId === this.resultId);
+    if (!original || !profile.profileId || original.kind === 'ConsolidatedProfile') return;
+    const { profileId, profileVersionId, versionNumber, effectiveAtUtc } = profile;
+    this.searchState.updatePage({
+      ...page,
+      counts: { ...page.counts, consolidated: (page.counts.consolidated ?? 0) + 1 },
+      items: page.items?.map(item => item !== original ? item : {
+        ...item, kind: 'ConsolidatedProfile',
+        consolidatedProfile: { profileId, profileVersionId, versionNumber, effectiveAtUtc }
+      })
+    }, this.searchState.pageSize());
   }
 
   closeSaveSuccessModal(): void {

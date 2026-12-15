@@ -587,6 +587,14 @@
                                 <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
                                 <span>Consolidado<span *ngIf="result.consolidatedVersionNumber"> · v{{ result.consolidatedVersionNumber }}</span></span>
                             </div>
+                            @if (result.kind === 'ConsolidatedProfile') {
+                            <span class="result-visibility" [class.result-visibility--private]="result.publicProfile === false"
+                                title="Visibilidad simulada en esta pestaña. No modifica los permisos.">
+                                <i class="fa-solid" [class.fa-lock]="result.publicProfile === false"
+                                    [class.fa-globe]="result.publicProfile !== false" aria-hidden="true"></i>
+                                {{ result.publicProfile === false ? 'Privado' : 'Público' }}
+                            </span>
+                            }
                             <div class="search-result-card__tags" *ngIf="result.tags.length > 0">
                                 <div *ngFor="let tag of result.tags" class="search-result-tag"
                                     [ngClass]="getTagClass(tag)" [title]="getTagLabel(tag) + ': ' + tag.count">

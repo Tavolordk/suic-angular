@@ -2090,3 +2090,18 @@
   .search-fresh-dialog__actions button { width: 100%; }
   .search-title-card__actions { width: 100%; justify-content: space-between; }
 }
+
+.search-result-card__header:has(.result-visibility) { flex-wrap: wrap; gap: 5px; }
+.result-visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #dcf8ef;
+  color: #06574d;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.result-visibility--private { color: #78390a; background: #ffedc4; }

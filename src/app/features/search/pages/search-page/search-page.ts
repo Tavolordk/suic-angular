@@ -1,3 +1,4 @@
+import { ProfileVisibilityPreview } from '../../../../core/infrastructure/consolidated-profiles-api/profile-visibility-preview.service';
 import { SearchPreferencesService } from '../../../../core/infrastructure/search-api/search-preferences.service';
 import {
   CommonModule,
@@ -98,6 +99,7 @@ interface SearchResult {
   sources: string[];
   consolidatedProfileId?: string;
   consolidatedVersionNumber?: number;
+  publicProfile?: boolean;
 }
 
 interface QuickSearchItem {
@@ -116,6 +118,7 @@ interface QuickSearchItem {
   styleUrl: './search-page.scss'
 })
 export class SearchPage implements OnInit, OnDestroy {
+  private readonly visibilityPreview = inject(ProfileVisibilityPreview);
   readonly preferences = inject(SearchPreferencesService);
   private readonly fb = inject(FormBuilder);
   private readonly router = inject(Router);
@@ -1574,6 +1577,8 @@ export class SearchPage implements OnInit, OnDestroy {
       kind: item.kind?.trim() || undefined,
       hasConflicts: item.hasConflicts,
       sources: sourcesFor(item),
+      publicProfile: item.kind === 'ConsolidatedProfile'
+        ? this.visibilityPreview.isPublic(item.consolidatedProfile?.profileId) : undefined,
       consolidatedProfileId: item.kind === 'ConsolidatedProfile'
         ? item.consolidatedProfile?.profileId : undefined,
       consolidatedVersionNumber: item.kind === 'ConsolidatedProfile'
