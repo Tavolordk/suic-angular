@@ -195,16 +195,47 @@
                     <p>Puedes buscar con uno o más campos por entidad</p>
                 </div>
 
-                <button type="button" class="search-collapse-button" (click)="toggleSearchPanel()">
-                    {{ searchPanelExpanded() ? 'Contraer' : 'Expandir' }}
+                <div class="search-title-card__actions">
+                    <button type="button" class="search-fresh-button" aria-haspopup="dialog"
+                        [disabled]="newSearchBusy()" (click)="newSearchDialog.showModal()">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i> Nueva búsqueda
+                    </button>
+                    <button type="button" class="search-collapse-button" aria-controls="search-criteria"
+                        [attr.aria-expanded]="searchPanelExpanded()" (click)="toggleSearchPanel()">
+                        {{ searchPanelExpanded() ? 'Contraer' : 'Expandir' }}
 
-                    <svg viewBox="0 0 24 24" fill="none"
-                        [class.search-collapse-button__icon--collapsed]="!searchPanelExpanded()">
-                        <path d="M5 15l7-7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                            stroke-linejoin="round"></path>
-                    </svg>
-                </button>
+                        <svg viewBox="0 0 24 24" fill="none"
+                            [class.search-collapse-button__icon--collapsed]="!searchPanelExpanded()">
+                            <path d="M5 15l7-7 7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round"></path>
+                        </svg>
+                    </button>
+                </div>
             </section>
+
+            <dialog #newSearchDialog class="search-fresh-dialog" aria-labelledby="fresh-title"
+                aria-describedby="fresh-description">
+                <h2 id="fresh-title">¿Empezar una nueva búsqueda?</h2>
+                <div id="fresh-description">
+                    @if (pivotContext(); as origin) {
+                    <p>Se cerrará la consulta del nodo <strong>{{ origin.nodeTitle }}</strong> y se limpiarán los campos y resultados actuales.</p>
+                    } @else if (historicalPivotParent()) {
+                    <p>Se cerrará la consulta que abriste desde el vínculo histórico y se limpiarán los campos y resultados actuales.</p>
+                    } @else {
+                    <p>Se limpiarán los campos y resultados de la consulta actual.</p>
+                    }
+                    @if (investigationContext()) {
+                    <p>La nueva búsqueda quedará fuera de la investigación actual.</p>
+                    }
+                    <p>El grafo, el historial y las búsquedas guardadas se conservarán.</p>
+                </div>
+                <div class="search-fresh-dialog__actions">
+                    <button type="button" class="search-pivot-context__back" autofocus
+                        (click)="newSearchDialog.close()">Cancelar</button>
+                    <button type="button" class="search-fresh-button" [disabled]="newSearchBusy()"
+                        (click)="startNewSearch(newSearchDialog, searchCriteria)">Empezar de cero</button>
+                </div>
+            </dialog>
 
             <section class="search-snapshot-actions" *ngIf="hasSearched() && searchId() && !isSearching()" aria-label="Conservar búsqueda">
                 <div>
@@ -227,7 +258,8 @@
                 <button type="button" class="search-report-button" (click)="returnToHistoricalParent()">Volver al resultado guardado</button>
             </section>
 
-            <section class="search-panel" [class.search-panel--collapsed]="!searchPanelExpanded()">
+            <section #searchCriteria id="search-criteria" class="search-panel" [attr.inert]="searchPanelExpanded() ? null : ''"
+                [class.search-panel--collapsed]="!searchPanelExpanded()">
                 <aside class="search-entities">
                     <p>Entidades</p>
 
@@ -358,8 +390,8 @@
                     </ng-container>
 
                     <div class="search-form__actions">
-                        <button type="button" class="search-button search-button--clear" (click)="clearSearch()"
-                            [disabled]="canShowSearching()">
+                        <button type="button" class="search-button search-button--clear" (click)="pivotContext() || historicalPivotParent() ? newSearchDialog.showModal() : clearSearch()"
+                            [disabled]="newSearchBusy()">
                             Limpiar
                         </button>
 

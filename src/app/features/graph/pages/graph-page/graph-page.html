@@ -171,10 +171,22 @@
                     @if (selectedConsolidations().length) {
                     <div class="graph-pivot__consolidated" aria-label="Perfiles consolidados vinculados">
                         <p><i class="fa-solid fa-circle-check"></i> Perfil consolidado — {{ selectedConsolidations().length }} {{ selectedConsolidations().length === 1 ? 'registro' : 'registros' }}</p>
+                        <button type="button" class="graph-branch-control"
+                            [attr.aria-pressed]="isBranchLocked(selectedNode())"
+                            [disabled]="isBranchBusy(selectedNode())"
+                            [title]="branchLockHint(selectedNode())"
+                            (click)="toggleBranchLock(selectedNode(), $event)">
+                            <i class="fa-solid" [class.fa-lock]="isBranchLocked(selectedNode())"
+                                [class.fa-lock-open]="!isBranchLocked(selectedNode())" aria-hidden="true"></i>
+                            {{ isBranchLocked(selectedNode()) ? 'Desbloquear rama' : 'Bloquear rama' }}
+                        </button>
+                        @if (isBranchLocked(selectedNode())) {
+                        <small role="status">Desbloquea la rama para mostrar u ocultar sus vínculos.</small>
+                        }
                         @for (record of selectedConsolidations(); track record.profileId) {
                         <div class="graph-pivot__profile">
                             <span title="Perfil consolidado">{{ record.profileId.slice(0, 8) }}…</span>
-                            <button type="button" [disabled]="!!expandingPivotProfileId()" (click)="expandPivotProfile(record)">
+                            <button type="button" [disabled]="!!expandingPivotProfileId() || isBranchLocked(selectedNode())" (click)="expandPivotProfile(record)">
                                 <i class="fa-solid" [class.fa-spinner]="expandingPivotProfileId() === record.profileId"
                                     [class.fa-spin]="expandingPivotProfileId() === record.profileId"
                                     [class.fa-circle-nodes]="expandingPivotProfileId() !== record.profileId"></i>
@@ -566,6 +578,7 @@
                     <g class="graph-edge-group" [class.graph-edge-group--selected]="isLinkSelected(link)"
                         [class.graph-edge-group--pivot-branch]="!!link.branchProfileId"
                         (pointerdown)="$event.stopPropagation()" (click)="selectLink(link.id, $event)">
+                        <title>{{ linkHint(link) }}</title>
                         <line [attr.x1]="getNodeById(link.sourceId).x" [attr.y1]="getNodeById(link.sourceId).y"
                             [attr.x2]="getNodeById(link.targetId).x" [attr.y2]="getNodeById(link.targetId).y"
                             class="graph-edge__hit-area"></line>
@@ -609,7 +622,7 @@
                         (dblclick)="searchFromNode(node.id, $event)"
                         (keydown.enter)="searchFromNode(node.id, $event)"
                         (keydown.space)="selectNode(node.id, $event)">
-                        <title>{{ node.id === rootNode().id ? node.title : node.title + ' · Doble clic para buscar' }}</title>
+                        <title>{{ nodeHint(node) }}</title>
                         <circle class="graph-node__hit-area" [attr.r]="node.radius + 12"></circle>
                         @if (isSelected(node)) {
                         <circle class="graph-node__pulse" [attr.r]="node.radius + 4" fill="none"
@@ -669,6 +682,28 @@
                             {{ node.subtitle }}
                         </text>
                     </g>
+                    @if (isPivotNodeConsolidated(node)) {
+                    <g class="graph-branch-lock" role="button" tabindex="0"
+                        [class.graph-branch-lock--locked]="isBranchLocked(node)"
+                        [attr.transform]="'translate(' + (node.x - node.radius + 3) + ' ' + (node.y - node.radius + 3) + ')'"
+                        [attr.aria-label]="'Bloquear rama de ' + node.title"
+                        [attr.aria-pressed]="isBranchLocked(node)"
+                        [attr.aria-disabled]="isBranchBusy(node)"
+                        (pointerdown)="$event.stopPropagation()" (dblclick)="$event.stopPropagation()"
+                        (click)="toggleBranchLock(node, $event)"
+                        (keydown.enter)="toggleBranchLock(node, $event)"
+                        (keydown.space)="toggleBranchLock(node, $event)">
+                        <title>{{ branchLockHint(node) }}</title>
+                        <circle r="20" fill="transparent"></circle>
+                        <circle class="graph-branch-lock__badge" r="16" stroke-width="1.8"></circle>
+                        <foreignObject x="-16" y="-16" width="32" height="32" pointer-events="none" aria-hidden="true">
+                            <div xmlns="http://www.w3.org/1999/xhtml" class="graph-branch-lock__icon">
+                                <i class="fa-solid" [class.fa-lock]="isBranchLocked(node)"
+                                    [class.fa-lock-open]="!isBranchLocked(node)"></i>
+                            </div>
+                        </foreignObject>
+                    </g>
+                    }
                     }
                     </g>
                 </g>

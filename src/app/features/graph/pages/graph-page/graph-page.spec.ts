@@ -101,6 +101,35 @@ describe('GraphPage – pivoteo de nodos hijos', () => {
     component.selectedNodeId.set('child');
   }
 
+  for (const expanded of [false, true]) {
+    it('mantiene la rama ' + (expanded ? 'abierta' : 'cerrada') + ' al bloquear el nodo consolidado', () => {
+      selectChild('person');
+      const record: PivotConsolidationRecord = {
+        graphProfileId: 'profile-origin', parentSearchId: 'search-origin', parentResultId: 'result-origin',
+        parentLinkId: 'real-link', pivotSearchId: 'search', pivotResultId: 'result',
+        profileId: 'saved-person', savedAt: '2026-11-19T00:00:00Z'
+      };
+      const child = { ...component.selectedNode(), consolidations: [record] };
+      component.nodes.set([component.rootNode(), child]);
+      if (expanded) {
+        component.expandedPivotBranches.set([{ record, profile: component.loadedProfile()!, relations: [] }]);
+      }
+      component.toggleBranchLock(child, new Event('click'));
+      component.nodes.set([component.rootNode(), { ...child }]);
+      expect(component.isBranchLocked(component.selectedNode())).toBe(true);
+      expect(component.linkHint(component.links()[0])).toContain('desbloquear');
+      component.selectNode(child.id);
+      component.expandPivotProfile(record);
+      component.selectLink('edge');
+      expect(component.detailPanelOpen()).toBe(true);
+      expect(component.isPivotProfileExpanded(record.profileId)).toBe(expanded);
+      component.toggleBranchLock(child, new KeyboardEvent('keydown', { key: 'Enter' }));
+      expect(component.isBranchLocked(child)).toBe(false);
+      expect(component.isPivotProfileExpanded(record.profileId)).toBe(expanded);
+      expect(component.linkHint(component.links()[0])).toBe('Relacionado');
+    });
+  }
+
   for (const type of ['person', 'vehicle', 'weapon'] as const) {
     it(`permite pivoteo de ${entityType[type]} por ID real y conserva el tipo de nodo`, () => {
       selectChild(type);

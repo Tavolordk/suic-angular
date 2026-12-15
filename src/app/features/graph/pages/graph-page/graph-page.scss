@@ -3951,3 +3951,49 @@
   @keyframes pivot-loading-enter { from { opacity: 0; transform: translateY(9px) scale(.97); } to { opacity: 1; transform: none; } }
   @keyframes pivot-loading-progress { from { transform: translateX(-100%); } to { transform: translateX(240%); } }
 }
+
+.graph-branch-lock {
+  cursor: pointer;
+  color: #a7f3d0;
+  outline: none;
+  touch-action: manipulation;
+  .graph-branch-lock__icon {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    font-size: 18px;
+    line-height: 1;
+    color: inherit;
+    pointer-events: none;
+  }
+  .graph-branch-lock__badge { fill: #062b27; stroke: #6ee7b7; }
+  &--locked {
+    color: #241604;
+    .graph-branch-lock__badge { fill: #fbbf24; stroke: #fff0b8; }
+  }
+  &:hover .graph-branch-lock__badge,
+  &:focus-visible .graph-branch-lock__badge { stroke: white; stroke-width: 3px; }
+  &[aria-disabled='true'] { cursor: wait; opacity: .62; }
+}
+.graph-branch-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px;
+  margin-bottom: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  color: #a7f3d0;
+  border: 1px solid #34d39975;
+  border-radius: 8px;
+  background: #064e3b66;
+  cursor: pointer;
+  &[aria-pressed='true'] { color: #fde68a; border-color: #fbbf2480; background: #78350f50; }
+  &:focus-visible { outline: 2px solid white; }
+  &:disabled { cursor: wait; opacity: .6; }
+}
+.graph-branch-control[aria-pressed='true'] ~ .graph-pivot__profile button:disabled { cursor: not-allowed; }

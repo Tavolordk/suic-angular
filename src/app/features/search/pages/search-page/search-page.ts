@@ -369,6 +369,9 @@ export class SearchPage implements OnInit, OnDestroy {
   readonly canShowEmptyStates = computed(
     () => !this.hasSearched() && !this.isSearching() && !this.errorMessage()
   );
+  readonly newSearchBusy = computed(() => this.isSearching() || this.isSavingSearch() ||
+    this.isExportingReport() || this.isRequestingPersonReport() || this.isDownloadingPersonReport());
+
   readonly canShowSearching = computed(() => this.isSearching());
   readonly canShowResults = computed(
     () =>
@@ -485,14 +488,32 @@ export class SearchPage implements OnInit, OnDestroy {
     this.searchPanelExpanded.update((expanded) => !expanded);
   }
 
-  clearSearch(): void {
+  startNewSearch(dialog: HTMLDialogElement, criteria: HTMLElement): void {
+    if (!dialog.open || this.newSearchBusy()) return;
+    dialog.close();
+    this.goToMainSearch();
+    this.investigationWorkspace.clearContext();
+    this.selectedEntity.set('personas');
+    this.clearSearch(true);
+    // Drop route parameters that would restore the previous result on reload.
+    if (this.route.snapshot.queryParamMap.keys.length) {
+      void this.router.navigateByUrl('/busqueda', { replaceUrl: true });
+    }
+    requestAnimationFrame(() => {
+      if (!criteria.isConnected) return;
+      criteria.closest('.search-content')?.scrollTo({ top: 0 });
+      criteria.querySelector<HTMLInputElement>('input[formControlName="nombres"]')?.focus({ preventScroll: true });
+    });
+  }
+
+  clearSearch(resetRoute = false): void {
     this.personForm.reset(this.emptyPersonFormValue());
     this.vehicleForm.reset({ vin: '', placa: '' });
     this.weaponForm.reset({ matricula: '' });
     this.searchState.clear();
     this.saveSearchFeedback.set(null);
     this.saveSearchError.set(null);
-    this.removeHistoricalQueryParam();
+    if (!resetRoute) this.removeHistoricalQueryParam();
     this.searchAttempted.set(false);
     this.resetResultState();
     this.searchPanelExpanded.set(true);

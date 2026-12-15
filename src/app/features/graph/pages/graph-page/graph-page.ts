@@ -1,3 +1,4 @@
+import { bounds, layoutStraightLinks } from './graph-geometry';
 import { DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
@@ -259,6 +260,8 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
   readonly pivotLoading = signal(false);
   readonly pivotError = signal<string | null>(null);
   readonly pivotNoResults = signal<{ nodeTitle: string; nodeType: GraphNodeType; isPartial: boolean } | null>(null);
+  // Stable across graph rebuilds and filters, scoped to the current investigation.
+  private readonly lockedProfiles = signal<ReadonlySet<string>>(new Set<string>());
   readonly expandedPivotBranches = signal<ExpandedPivotBranch[]>([]);
   readonly expandingPivotProfileId = signal<string | null>(null);
   readonly pivotExpansionError = signal<string | null>(null);
@@ -515,6 +518,7 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
       this.relationshipQuery.set('');
       this.relationshipViewType.set('all');
       this.expandedPivotBranches.set([]);
+      this.lockedProfiles.set(new Set<string>());
       this.expandedLinkType.set(null);
       this.selectedNodeId.set(profileId || 'profile');
       this.selectedLinkId.set(null);
@@ -564,6 +568,7 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
         this.nodes.set(graph.nodes);
         this.links.set(graph.links);
         this.expandedPivotBranches.set([]);
+        this.lockedProfiles.set(new Set<string>());
         this.addresses.set(mapAddressesForPanel(profile.addresses ?? []));
         this.addressPageIndex.set(0);
         this.selectedNodeId.set(graph.nodes[0]?.id ?? profile.profileId);
@@ -670,8 +675,8 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
     }
     const viewType = this.relationshipViewType();
     this.expandedLinkType.set(viewType === 'all' ? null : viewType);
+    this.resetZoom(preserveView);
     if (!preserveView) {
-      this.resetZoom();
       this.restartIntroAnimation();
     }
   }
@@ -754,16 +759,12 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
         // Shared nodes keep their positions and existing connections. Only a new
         // node needs positioning relative to the branch that introduced it.
         if (isNew) {
-          const angle = direction - Math.PI * 0.58 + (index % 7 / 6) * Math.PI * 1.16;
-          let distance = 320 + Math.floor(index / 7) * 220;
-          let x = parentNode.x + Math.cos(angle) * distance;
-          let y = parentNode.y + Math.sin(angle) * distance;
-          while (nodes.some(other => other !== node && Math.hypot(other.x - x, other.y - y) < 190)) {
-            distance += 100;
-            x = parentNode.x + Math.cos(angle) * distance;
-            y = parentNode.y + Math.sin(angle) * distance;
-          }
-          Object.assign(node, { x, y, branchProfileId: branch.profile.profileId });
+          const count = childGraph.nodes.length - 1;
+          const span = Math.min(Math.PI * 1.16, (count - 1) * 0.65);
+          const angle = direction + span * (index / Math.max(1, count - 1) - 0.5);
+          node.x = parentNode.x + 320 * Math.cos(angle);
+          node.y = parentNode.y + 320 * Math.sin(angle);
+          node.branchProfileId = branch.profile.profileId;
         }
         connect(sourceLink, parentNode.id, node.id,
           `pivot-edge:${branch.profile.profileId}:${sourceLink.id}`, branch.profile.profileId);
@@ -799,12 +800,7 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
       if (edge.sourceId === edge.targetId || seenEdges.has(identity)) links.splice(index, 1);
       else seenEdges.add(identity);
     }
-    nodes.forEach((node, index) => {
-      const previous = nodes.slice(0, index);
-      while (previous.some(other => Math.hypot(other.x - node.x, other.y - node.y) < 190)) {
-        node.y += 190;
-      }
-    });
+    layoutStraightLinks(nodes, links);
     return { nodes, links };
   }
 
@@ -816,8 +812,52 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
     return this.expandedPivotBranches().some(branch => branch.record.profileId === profileId);
   }
 
+  isBranchLocked(node: GraphNode): boolean {
+    return !!node.consolidations?.some(record => this.lockedProfiles().has(record.profileId));
+  }
+
+  branchLockHint(node: GraphNode): string {
+    if (this.isBranchBusy(node)) return 'Espera a que termine la carga de vínculos.';
+    return this.isBranchLocked(node)
+      ? 'Haz clic en el candado para desbloquear la rama y poder mostrar u ocultar sus vínculos.'
+      : 'Haz clic en el candado para mantener los vínculos como están.';
+  }
+
+  isBranchBusy(node: GraphNode): boolean {
+    const loading = this.expandingPivotProfileId();
+    return !!loading && !!node.consolidations?.some(record => record.profileId === loading);
+  }
+
+  toggleBranchLock(node: GraphNode, event: Event): void {
+    event.stopPropagation();
+    event.preventDefault();
+    this.cancelNodeClick();
+    if (event instanceof KeyboardEvent && event.repeat) return;
+    if (!this.isPivotNodeConsolidated(node) || this.isBranchBusy(node)) return;
+    const unlock = this.isBranchLocked(node);
+    const next = new Set(this.lockedProfiles());
+    for (const record of node.consolidations ?? []) {
+      if (unlock) next.delete(record.profileId);
+      else next.add(record.profileId);
+    }
+    this.lockedProfiles.set(next);
+  }
+
+  nodeHint(node: GraphNode): string {
+    if (node.id === this.rootNode().id) return node.title;
+    const hint = node.title + ' · Doble clic para buscar';
+    return this.isBranchLocked(node) ? hint + ' · ' + this.branchLockHint(node) : hint;
+  }
+
+  linkHint(link: GraphLink): string {
+    const endpoints = [this.getNodeById(link.sourceId), this.getNodeById(link.targetId)];
+    const locked = endpoints.filter(node => this.isBranchLocked(node));
+    if (!locked.length) return link.label;
+    return link.label + ' · ' + locked.map(node => node.title + ' · ' + this.branchLockHint(node)).join(' ');
+  }
+
   expandPivotProfile(record: PivotConsolidationRecord, collapseIfExpanded = true, onComplete?: () => void): void {
-    if (this.expandingPivotProfileId()) return;
+    if (this.expandingPivotProfileId() || this.lockedProfiles().has(record.profileId)) return;
     if (this.isPivotProfileExpanded(record.profileId)) {
       if (!collapseIfExpanded) {
         this.expandedPivotBranches.update(branches => [
@@ -1734,7 +1774,7 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
     this.selectedLinkId.set(connectedLink?.id ?? null);
     this.detailPanelOpen.set(true);
     const records = this.selectedConsolidations();
-    if (this.expandingPivotProfileId()) return;
+    if (this.expandingPivotProfileId() || this.isBranchLocked(this.selectedNode())) return;
     if (records.length && records.every(record => this.isPivotProfileExpanded(record.profileId))) {
       const profileIds = new Set(records.map(record => record.profileId));
       this.expandedPivotBranches.update(branches => branches.filter(branch => !profileIds.has(branch.record.profileId)));
@@ -1831,11 +1871,11 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   zoomOut(): void {
-    this.zoom.update((value) => Math.max(0.15, Number((value - 0.1).toFixed(2))));
+    this.zoom.update((value) => Math.max(0.01, Number((value - 0.1).toFixed(2))));
   }
 
   /** Centra y encuadra TODOS los nodos actualmente visibles. */
-  resetZoom(): void {
+  resetZoom(keepIfVisible = false): void {
     const nodes = this.visibleNodes();
     if (!nodes.length) {
       this.zoom.set(1);
@@ -1843,14 +1883,19 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
       this.panY.set(0);
       return;
     }
-    const minX = Math.min(...nodes.map(node => node.x - node.radius - 36));
-    const maxX = Math.max(...nodes.map(node => node.x + node.radius + 36));
-    const minY = Math.min(...nodes.map(node => node.y - node.radius - 48));
-    const maxY = Math.max(...nodes.map(node => node.y + node.radius + 48));
+    const boxes = nodes.map(bounds);
+    const minX = Math.min(...boxes.map(box => box.left));
+    const maxX = Math.max(...boxes.map(box => box.right));
+    const minY = Math.min(...boxes.map(box => box.top));
+    const maxY = Math.max(...boxes.map(box => box.bottom));
+    if (keepIfVisible && minX * this.zoom() + this.panX() >= 0 &&
+        minY * this.zoom() + this.panY() >= 0 &&
+        maxX * this.zoom() + this.panX() <= this.viewBoxWidth &&
+        maxY * this.zoom() + this.panY() <= this.viewBoxHeight) return;
     const scale = clamp(Math.min(
-      1.2, (this.viewBoxWidth - 56) / Math.max(1, maxX - minX),
+      keepIfVisible ? this.zoom() : 1.2, (this.viewBoxWidth - 56) / Math.max(1, maxX - minX),
       (this.viewBoxHeight - 56) / Math.max(1, maxY - minY)
-    ), 0.15, 1.2);
+    ), 0.01, 1.2);
     this.zoom.set(Number(scale.toFixed(3)));
     this.panX.set(this.viewBoxWidth / 2 - (minX + maxX) / 2 * scale);
     this.panY.set(this.viewBoxHeight / 2 - (minY + maxY) / 2 * scale);
@@ -2040,6 +2085,7 @@ export class GraphPage implements OnInit, AfterViewInit, OnDestroy {
     this.relationshipPageIndex.set(0);
     this.pivotError.set(null);
     this.expandedPivotBranches.set([]);
+    this.lockedProfiles.set(new Set<string>());
     this.pivotExpansionError.set(null);
     this.expansionNotice.set(null);
     this.selectedNodeId.set(this.profileId || 'profile');
@@ -2351,28 +2397,15 @@ function humanizeRelationship(value?: string | null): string {
 }
 
 function createRelatedPositions(count: number): Array<{ x: number; y: number }> {
-  const positions: Array<{ x: number; y: number }> = [];
-  let placed = 0;
-  let ring = 0;
-
-  while (placed < count) {
-    const capacity = Math.min(count - placed, 8 + ring * 4);
-    const radiusX = 360 + ring * 220;
-    const radiusY = 300 + ring * 190;
-
-    for (let index = 0; index < capacity; index += 1) {
-      const angle = -Math.PI / 2 + (index * Math.PI * 2) / capacity;
-      positions.push({
-        x: ROOT_X + Math.cos(angle) * radiusX,
-        y: ROOT_Y + Math.sin(angle) * radiusY
-      });
-    }
-
-    placed += capacity;
-    ring += 1;
-  }
-
-  return positions;
+  // Use distinct bearings so an outer ring never hides behind an inner one.
+  const radius = Math.max(300, count * 205 / (2 * Math.PI));
+  return Array.from({ length: count }, (_, index) => {
+    const angle = -Math.PI / 2 + index * Math.PI * 2 / count;
+    return {
+      x: ROOT_X + Math.cos(angle) * radius * 1.2,
+      y: ROOT_Y + Math.sin(angle) * radius
+    };
+  });
 }
 
 function mapAddressesForPanel(addresses: ConsolidatedProfileAddressDto[]): GraphAddressViewModel[] {
