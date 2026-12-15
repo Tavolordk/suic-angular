@@ -595,6 +595,11 @@
                                 {{ result.publicProfile === false ? 'Privado' : 'Público' }}
                             </span>
                             }
+                            @if (result.hasLpr) {
+                            <span class="result-lpr" title="Fuente LPR · Consulta los eventos disponibles en el detalle">
+                                <i class="fa-solid fa-camera" aria-hidden="true"></i> LPR
+                            </span>
+                            }
                             <div class="search-result-card__tags" *ngIf="result.tags.length > 0">
                                 <div *ngFor="let tag of result.tags" class="search-result-tag"
                                     [ngClass]="getTagClass(tag)" [title]="getTagLabel(tag) + ': ' + tag.count">

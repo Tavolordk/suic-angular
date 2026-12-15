@@ -1,3 +1,4 @@
+import { pdfNotice } from '../../../profile-consolidation/components/lpr/lpr-view';
 import { ProfileVisibilityPreview } from '../../../../core/infrastructure/consolidated-profiles-api/profile-visibility-preview.service';
 import { SearchPreferencesService } from '../../../../core/infrastructure/search-api/search-preferences.service';
 import {
@@ -100,6 +101,7 @@ interface SearchResult {
   consolidatedProfileId?: string;
   consolidatedVersionNumber?: number;
   publicProfile?: boolean;
+  hasLpr?: boolean;
 }
 
 interface QuickSearchItem {
@@ -651,7 +653,8 @@ export class SearchPage implements OnInit, OnDestroy {
               lines: [
                 `Resultados reportados: ${results.length}`, `Resultados indicados por el servicio: ${this.totalResults()}`,
                 `Estado: ${this.executionStatus() || 'No informado'}`,
-                this.isPartialResult() ? 'Algunas fuentes devolvieron información parcial.' : 'Sin aviso de respuesta parcial.'
+                this.isPartialResult() ? 'Algunas fuentes devolvieron información parcial.' : 'Sin aviso de respuesta parcial.',
+                ...(results.some(result => result.hasLpr) ? [pdfNotice] : [])
               ] },
             ...results.map((result, index) => ({
               title: `RESULTADO ${index + 1}`, subtitle: result.entity === 'vehiculo' ? 'Vehículo' : result.entity === 'armas' ? 'Arma' : 'Persona',
@@ -1577,6 +1580,7 @@ export class SearchPage implements OnInit, OnDestroy {
       kind: item.kind?.trim() || undefined,
       hasConflicts: item.hasConflicts,
       sources: sourcesFor(item),
+      hasLpr: vehicle && sourcesFor(item).some(code => code.trim().toUpperCase() === 'LPR'),
       publicProfile: item.kind === 'ConsolidatedProfile'
         ? this.visibilityPreview.isPublic(item.consolidatedProfile?.profileId) : undefined,
       consolidatedProfileId: item.kind === 'ConsolidatedProfile'

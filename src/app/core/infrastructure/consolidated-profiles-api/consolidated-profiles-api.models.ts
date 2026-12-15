@@ -36,6 +36,7 @@ export interface ConsolidatedSearchEvidenceReference {
 }
 
 export interface ConsolidatedProfileResponse {
+  lprEvents?: import('../search-api/lpr.models').LprEvent[] | null;
   contractVersion?: string | null;
   profileId: string;
   profileVersionId: string;

@@ -2105,3 +2105,15 @@
   line-height: 1.3;
 }
 .result-visibility--private { color: #78390a; background: #ffedc4; }
+.search-result-card__header:has(.result-lpr) { flex-wrap: wrap; gap: 5px; }
+.result-lpr {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #d9eef8;
+  color: #10526f;
+  font-size: 11px;
+  font-weight: 700;
+}

@@ -224,6 +224,10 @@
                         </header>
                         <div class="panel-body">
 
+                            @if (lprEvents().length) {
+                            <app-lpr-events [events]="lprEvents()" [context]="lprContext()"
+                                (newSearch)="goToResults()" />
+                            }
                             <div class="profile-sources profile-carousel__viewport">
                                 <div class="profile-carousel__page profile-carousel__page--sources">
                                     @for (item of workSources(); track item.id) {
@@ -245,7 +249,7 @@
                                         </span>
                                     </button>
                                     } @empty {
-                                    <p class="panel-empty" role="status">{{ sources().length ? 'No quedan fuentes con datos pendientes.' : 'Este perfil no contiene fuentes.' }}</p>
+                                    <p class="panel-empty" role="status">{{ sources().length ? 'No quedan fuentes con datos pendientes.' : (lprEvents().length ? 'No hay otras fuentes con datos seleccionables.' : 'Este perfil no contiene fuentes.') }}</p>
                                     }
                                 </div>
                             </div>
@@ -539,8 +543,13 @@
                                             <path d="M8 7l48 50" stroke="#edf2f6" stroke-width="7" stroke-linecap="round" />
                                             <path d="M8 7l48 50" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
                                         </svg>
+                                        @if (lprEvents().length) {
+                                        <strong>Imágenes LPR</strong>
+                                        <small>Abre Eventos LPR en Fuentes detectadas para consultar los archivos.</small>
+                                        } @else {
                                         <strong>Sin imágenes disponibles</strong>
                                         <small>Las fuentes no devolvieron imágenes visibles.</small>
+                                        }
                                     </div>
                                 }
                                 @if (documents.active()) {

@@ -1,3 +1,7 @@
+import { LprEvents } from '../../components/lpr/lpr-events';
+import { pdfNotice } from '../../components/lpr/lpr-view';
+import type { LprContext, LprEvent } from '../../../../core/infrastructure/search-api/lpr.models';
+import type { SearchResultDetailResponse } from '../../../../core/infrastructure/search-api/search-api.models';
 import { ProfileVisibilityPreview } from '../../../../core/infrastructure/consolidated-profiles-api/profile-visibility-preview.service';
 import { personGroups, personPath } from '../../domain/person-selection';
 import { ResultDocuments } from '../../../../core/infrastructure/search-api/result-documents';
@@ -18,7 +22,7 @@ import {
   signal
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { catchError, finalize, map, of, retry, switchMap, throwError, timer } from 'rxjs';
+import { catchError, finalize, map, Observable, of, retry, switchMap, throwError, timer } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { SearchApiService } from '../../../../core/infrastructure/search-api/search-api.service';
 import { SearchStateService } from '../../../search/data-access/search-state.service';
@@ -127,7 +131,7 @@ const ADDRESS_FIELD_CODES = new Set([
 @Component({
   selector: 'app-profile-consolidation-page',
   standalone: true,
-  imports: [CommonModule, RouterLink, Topbar],
+  imports: [CommonModule, RouterLink, Topbar, LprEvents],
   providers: [ResultDocuments],
   templateUrl: './profile-consolidation-page.html',
   styleUrls: [
@@ -194,6 +198,10 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
   readonly accepted = signal(false);
   readonly canModifyProfile = computed(() => !this.isConsolidated() && !this.isHistorical && !this.accepted() && !this.isSaving());
   readonly consolidatedProfileId = signal('');
+  readonly lprEvents = signal<LprEvent[]>([]);
+  readonly lprContext = computed<LprContext>(() => this.isConsolidated() || this.accepted()
+    ? { profileId: this.consolidatedProfileId() }
+    : { searchId: this.searchId, resultId: this.resultId });
   readonly originGraphProfileId = computed(() => {
     const context = this.searchState.pivotContext();
     return context && this.searchId === this.searchState.page()?.searchId ? context.graphProfileId : null;
@@ -757,8 +765,18 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
     }
   }
 
+  private durableVehicleDetail(profile: ConsolidatedProfileResponse): SearchResultDetailResponse {
+    return {
+      kind: 'ConsolidatedProfile', entityType: profile.entityType || 'Vehicle',
+      searchId: this.searchId, resultId: this.resultId, hasConflicts: false,
+      linkGroups: profile.linkGroups
+    };
+  }
+
   loadProfile(): void {
-    if (!this.searchId || !this.resultId) {
+    const durableVehicle = this.routeResultKind === 'ConsolidatedProfile' &&
+      this.routeEntityType.toLowerCase() === 'vehicle' && !!this.routeConsolidatedProfileId;
+    if ((!this.searchId || !this.resultId) && !durableVehicle) {
       this.clearProfileData();
       this.errorMessage.set(
         'No se recibieron los identificadores de búsqueda y resultado para consultar el perfil consolidado.'
@@ -772,6 +790,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
 
     this.personChoices.set(new Map());
     this.documents.reset();
+    this.lprEvents.set([]);
     this.isLoading.set(true);
     this.errorMessage.set(null);
     this.saveErrorMessage.set(null);
@@ -784,14 +803,22 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
     this.consolidatedVersionNumber.set(this.routeVersionNumber);
     this.accepted.set(false);
 
-    (this.isHistorical
+    const canReadDetail = !!this.searchId && !!this.resultId;
+    const detailRequest: Observable<SearchResultDetailResponse | null> = !canReadDetail ? of(null) : this.isHistorical
       ? this.searchApi.getSavedResultDetail(this.searchId, this.resultId)
-      : this.searchApi.getResultDetail(this.searchId, this.resultId))
-      .pipe(
-        // Primero se consulta el detalle real con searchId y resultId.
-        // Sólo después se obtiene la versión consolidada mediante profileId
-        // para conocer los valores que fueron persistidos, nunca para abrir el detalle.
+      : this.searchApi.getResultDetail(this.searchId, this.resultId);
+
+    detailRequest.pipe(
+        // El snapshot puede caducar antes que el perfil. No sustituir errores de autorización.
+        catchError((error: unknown) => durableVehicle && error instanceof HttpErrorResponse &&
+          (error.status === 404 || error.status === 410) ? of(null) : throwError(() => error)),
         switchMap(detail => {
+          if (!detail) {
+            return this.consolidatedProfilesApi.getProfile(this.routeConsolidatedProfileId).pipe(
+              map(persisted => ({ detail: this.durableVehicleDetail(persisted), persisted,
+                warning: 'Solo se muestran los datos conservados en el perfil. El resultado original no está disponible.' }))
+            );
+          }
           const consolidated = detail.kind === 'ConsolidatedProfile'
             || this.routeResultKind === 'ConsolidatedProfile';
           if (!this.isHistorical && !consolidated) this.documents.open(this.searchId, this.resultId);
@@ -817,7 +844,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
           // de la tarjeta para rotular correctamente vehículos y armas sin inventar evidencias.
           const normalizedDetail = {
             ...detail,
-            entityType: detail.entityType || this.routeEntityType ||
+            entityType: detail.entityType || persisted?.entityType || this.routeEntityType ||
               (this.searchState.page()?.searchId === this.searchId ? this.searchState.page()?.entityType : null)
           };
           const viewModel = mapSearchResultDetail(normalizedDetail);
@@ -842,6 +869,10 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
           const entityType = normalizedDetail.entityType?.toLowerCase();
           this.profileEntity.set(entityType === 'vehicle' ? 'Vehicle'
             : entityType === 'weapon' ? 'Weapon' : 'Person');
+          if (this.profileEntity() === 'Vehicle') {
+            const events = this.isConsolidated() ? persisted?.lprEvents : detail.lprEvents;
+            this.lprEvents.set(events ?? []);
+          }
           this.selectedSourceId.set(this.workSources()[0]?.id ?? '');
           // Si el detalle omite el nombre pero el resumen Person v2 lo entregó,
           // recuperar sólo el card de ESTE resultId (nunca buscar por nombre).
@@ -1320,7 +1351,7 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
         {
           title: '1. FUENTES DETECTADAS',
           subtitle: 'Fuentes disponibles para conformar el perfil.',
-          lines: sourceLines
+          lines: this.lprEvents().length ? [...sourceLines, pdfNotice] : sourceLines
         },
         {
           title: '2. SELECCIÓN DE DATOS',
@@ -1442,6 +1473,9 @@ export class ProfileConsolidationPage implements OnInit, OnDestroy {
           if (this.searchState.page()?.searchId === this.searchId) {
             this.pivotRegistry.recordConsolidation(this.searchState.pivotContext(), this.searchId, this.resultId, profile);
             this.reflectCreatedProfile(profile);
+          }
+          if (this.profileEntity() === 'Vehicle' && profile.lprEvents != null) {
+            this.lprEvents.set(profile.lprEvents);
           }
           this.accepted.set(true);
           this.saveSuccessMessage.set(message);

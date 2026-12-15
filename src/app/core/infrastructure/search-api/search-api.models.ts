@@ -193,6 +193,7 @@ export interface SearchResultLinkGroupDto {
 }
 
 export interface SearchResultDetailResponse {
+  lprEvents?: import('./lpr.models').LprEvent[] | null;
   contractVersion?: string | null;
   searchId: string;
   resultId: string;

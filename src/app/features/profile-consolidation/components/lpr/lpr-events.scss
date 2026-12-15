@@ -1,0 +1,60 @@
+:host { display: block; margin: 12px; color: #173346; }
+button, select {
+  font: inherit;
+  font-weight: 650;
+  color: #164c62;
+  border: 1px solid #bed4dc;
+  background: white;
+  border-radius: 10px;
+  cursor: pointer;
+  padding: 9px 13px;
+}
+button:hover:not(:disabled) { background: #e3f2f5; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 3px solid #3284aa; outline-offset: 2px; }
+.launch {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  width: 100%;
+  text-align: left;
+  background: #edf7f8;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  padding: 13px;
+}
+.launch i:first-child { font-size: 19px; }
+small { display: block; margin-top: 3px; color: #4d6878; font-weight: 500; }
+dialog {
+  width: min(800px, 94vw);
+  max-height: 90dvh;
+  padding: 0;
+  margin: auto;
+  border: 0;
+  background: #f2f6f8;
+  color: #142f41;
+  border-radius: 18px;
+  font: 14px/1.5 'Noto Sans', Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: rgba(6,24,37,.64); }
+header, nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 18px; }
+header { background: white; border-bottom: 1px solid #dce6eb; }
+h2, h3, dd { margin: 0; }
+h2 { font-size: 19px; }
+h3 { font-size: 14px; }
+select { min-width: 0; flex: 1; }
+.event-body { padding: 0 18px; overflow: auto; overscroll-behavior: contain; }
+.source { margin: 0 0 12px; font-weight: 700; }
+article { background: white; border: 1px solid #d4e1e8; border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+dl { display: grid; gap: 10px 16px; grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr)); }
+dt, footer { color: #4a6576; font-size: 12px; }
+dd { font-weight: 600; }
+details { margin: 14px 0; }
+summary { color: #175b76; cursor: pointer; font-weight: 600; }
+.view { background: #09685e; color: white; border-color: transparent; }
+.view:hover:not(:disabled) { background: #07534c; }
+img { display: block; width: 100%; max-height: 60dvh; object-fit: contain; margin-top: 12px; border-radius: 10px; background: #142936; }
+.error { color: #9d1930; }
+footer { padding: 12px 18px; border-top: 1px solid #dce6eb; }

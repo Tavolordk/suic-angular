@@ -1,0 +1,83 @@
+<button class="launch" type="button" aria-haspopup="dialog" (click)="select(index()); viewer.showModal()">
+  <i class="fa-solid fa-camera" aria-hidden="true"></i>
+  <span><strong>Eventos LPR</strong><small>{{ rows().length }} {{ rows().length === 1 ? 'evento' : 'eventos' }} ·
+    {{ count() }} {{ count() === 1 ? 'archivo' : 'archivos' }}</small></span>
+  <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+</button>
+<dialog #viewer aria-labelledby="lpr-title" (close)="close()">
+  <header>
+    <h2 id="lpr-title">Eventos LPR</h2>
+    <button type="button" autofocus (click)="viewer.close()">Cerrar <i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+  </header>
+  @if (current(); as row) {
+    <nav aria-label="Explorar eventos LPR">
+      <button type="button" aria-label="Evento anterior" [disabled]="!index()" (click)="select(index() - 1)">
+        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+      </button>
+      <select aria-label="Seleccionar evento" #selector (change)="select(selector.selectedIndex)">
+        @for (entry of rows(); track entry.key) {
+          <option [selected]="index() === $index">Evento {{ $index + 1 }} de {{ rows().length }} · {{ entry.files.length }} {{ entry.files.length === 1 ? 'archivo' : 'archivos' }}</option>
+        }
+      </select>
+      <button type="button" aria-label="Evento siguiente" [disabled]="index() >= rows().length - 1" (click)="select(index() + 1)">
+        <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+      </button>
+    </nav>
+    @for (active of [row]; track active.key) {
+      <section class="event-body" aria-label="Archivos del evento">
+        <p class="source">{{ active.event.sourceName || active.event.sourceCode || 'LPR' }}
+          @if (active.event.eventId) { <small>ID del evento · {{ active.event.eventId }}</small> }
+        </p>
+        @let activePreview = preview();
+        @for (file of active.files; track file.key) {
+          <article>
+            <h3><i class="fa-regular fa-file-image" aria-hidden="true"></i> {{ file.name }}</h3>
+            @if (file.main.length) {
+              <dl>@for (item of file.main; track item.label) {
+                <div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
+              }</dl>
+            }
+            <details>
+              <summary>Ficha del archivo y metadatos</summary>
+              <dl>
+                @for (item of file.info; track item.label) {
+                  <div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
+                }
+                @for (item of file.extra; track item.label) {
+                  <div><dt>{{ item.label }}</dt><dd>{{ item.value }}</dd></div>
+                }
+                @for (lookup of file.lookups; track $index) {
+                  <div><dt>Coincidencia por {{ lookup.code }}</dt><dd>{{ lookup.value }}</dd></div>
+                }
+              </dl>
+            </details>
+            @if (pending() === file.key) {
+              <p role="status">Solicitando acceso al archivo…</p>
+            } @else if (problems().get(file.key); as problem) {
+              <p class="error" role="alert">{{ problem.message }} @if (problem.code) { ({{ problem.code }}) }</p>
+              @if (problem.expired) {
+                <button type="button" (click)="viewer.close(); newSearch.emit()">Volver para iniciar una nueva búsqueda</button>
+              } @else if (problem.retryable) {
+                <button type="button" [disabled]="wait(problem) > 0" (click)="open(file)">
+                  Reintentar @if (wait(problem)) { en {{ wait(problem) }} s }
+                </button>
+              }
+            } @else if (activePreview && activePreview.file.key === file.key) {
+              @for (image of [activePreview]; track image) {
+                @if (image) {
+                  <button type="button" (click)="preview.set(null)">Ocultar imagen</button>
+                  <img [src]="image.url" [alt]="file.name" referrerpolicy="no-referrer" (error)="failed(image)" />
+                }
+              }
+            } @else {
+              <button class="view" type="button" (click)="open(file)">
+                <i class="fa-regular fa-eye" aria-hidden="true"></i> Ver imagen
+              </button>
+            }
+          </article>
+        } @empty { <p>Este evento no contiene archivos.</p> }
+      </section>
+    }
+  }
+  <footer>{{ notice }}</footer>
+</dialog>
