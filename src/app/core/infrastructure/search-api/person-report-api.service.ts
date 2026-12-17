@@ -1,4 +1,5 @@
-import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
+import { BACKGROUND_REQUEST } from "../../http/http-context.tokens";
+import { HttpContext, HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import { SEARCH_API_BASE_URL } from './search-api.config';
@@ -24,7 +25,7 @@ export class PersonReportApiService {
   getStatus(reportJobId: string): Observable<PersonReportStatusResponse> {
     return this.http.get<ApiResponse<PersonReportStatusResponse>>(
       `${this.apiBaseUrl}/reports/${encodeURIComponent(reportJobId)}`,
-      { headers: new HttpHeaders({ Accept: 'application/json' }) }
+      { context: new HttpContext().set(BACKGROUND_REQUEST, true), headers: new HttpHeaders({ Accept: 'application/json' }) }
     ).pipe(map(response => this.unwrap(response, 'No fue posible consultar el estado del reporte.')));
   }
 

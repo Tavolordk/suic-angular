@@ -5,3 +5,5 @@ import { HttpContextToken } from '@angular/common/http';
  * petición explícitamente marcada como independiente (por ejemplo, IA local).
  */
 export const SKIP_SYSTEM_AUTH = new HttpContextToken<boolean>(() => false);
+
+export const BACKGROUND_REQUEST = new HttpContextToken<boolean>(() => false);

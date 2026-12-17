@@ -1,0 +1,57 @@
+@if (queue.jobs().length) {
+  <aside aria-label="Reportes PDF" (keydown.escape)="queue.open.set(false)">
+    @if (queue.open()) {
+      <section id="pdf-jobs">
+        <header>
+          <strong>Mis reportes PDF</strong>
+          <button type="button" (click)="queue.open.set(false)">Minimizar</button>
+        </header>
+        <p>Puedes cambiar de vista. La lista se conserva hasta que recargues o cierres sesión.</p>
+        @for (job of queue.jobs(); track job) {
+          <article>
+            <strong>{{ job.title() }}</strong>
+            <div role="status">
+              @if (job.isRequestingPersonReport()) { Solicitando… }
+              @else if (job.personReportFileAvailable()) { Listo para descargar }
+              @else if (job.paused()) { Seguimiento detenido }
+              @else if (job.reportJobId()) { {{ job.personReportStatusLabel() }} }
+              @else { Solicitud pendiente }
+              @if (job.isPollingPersonReport()) {
+                @if (job.personReportProgress() !== null) {
+                  · {{ job.personReportProgress() }} %
+                  <progress max="100" [value]="job.personReportProgress() ?? 0" aria-label="Avance del PDF"></progress>
+                } @else {
+                  <progress aria-label="Esperando al servidor"></progress>
+                }
+              }
+            </div>
+            @if (job.reportError()) { <p role="alert">{{ job.reportError() }}</p> }
+            @if (job.isPollingPersonReport() || job.paused()) {
+              <p>Detener el seguimiento no cancela la generación en el servidor.</p>
+            }
+            <footer>
+              @if (job.isPollingPersonReport()) {
+                <button type="button" (click)="job.pause()">Detener seguimiento</button>
+              } @else if (job.personReportFileAvailable()) {
+                <button type="button" class="primary" [disabled]="job.isDownloadingPersonReport()" (click)="job.downloadPersonReport()">
+                  {{ job.isDownloadingPersonReport() ? 'Descargando…' : 'Descargar PDF' }}
+                </button>
+              } @else if (!job.terminal() && !job.isRequestingPersonReport()) {
+                <button type="button" (click)="job.requestPersonReport()">
+                  {{ job.reportJobId() ? 'Reanudar consulta' : 'Reintentar solicitud' }}
+                </button>
+              }
+              @if (!job.isPollingPersonReport() && !job.isRequestingPersonReport() && !job.isDownloadingPersonReport()) {
+                <button type="button" (click)="queue.remove(job)">Quitar de la lista</button>
+              }
+            </footer>
+          </article>
+        }
+      </section>
+    }
+    <button type="button" class="primary toggle" [attr.aria-expanded]="queue.open()" (click)="queue.open.set(!queue.open())">
+      <i class="fa-regular fa-file-pdf" aria-hidden="true"></i>
+      <span aria-live="polite">Reportes PDF ({{ queue.jobs().length }}) @if (ready()) { · {{ ready() }} para descargar }</span>
+    </button>
+  </aside>
+}

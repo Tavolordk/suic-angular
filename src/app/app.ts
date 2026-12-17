@@ -1,3 +1,4 @@
+import { ReportPanel } from './shared/report-panel';
 import { Component, OnDestroy, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { SearchQuickPanel } from './shared/search-quick-panel/search-quick-panel';
@@ -6,7 +7,7 @@ import { AuthService } from './core/auth/auth.service';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, SearchQuickPanel],
+  imports: [RouterOutlet, SearchQuickPanel, ReportPanel],
   templateUrl: './app.html',
   styleUrl: './app.scss'
 })

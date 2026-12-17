@@ -7,6 +7,7 @@ export interface AuthSession {
     refreshToken: string | null;
     tokenType: string;
     expiresIn: number;
+    serverOffsetMs?: number;
     expiresAtUtc: string | null;
     sid: string | null;
     jti: string | null;

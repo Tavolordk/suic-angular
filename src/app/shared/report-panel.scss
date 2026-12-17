@@ -1,0 +1,17 @@
+aside { position: fixed; right: 1rem; bottom: 1rem; z-index: 1050; color: #20384a; font-size: .9rem; }
+section, .toggle { box-shadow: 0 6px 28px #102c4240; }
+section { width: min(24rem, calc(100vw - 2rem)); max-height: 68dvh; overflow: auto; background: white; border-radius: 16px; margin-bottom: .6rem; }
+header, footer, .toggle { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+header { justify-content: space-between; padding: 1rem 1rem .3rem; }
+article { padding: 1rem; border-top: 1px solid #dae4ea; overflow-wrap: anywhere; }
+div { color: #08645b; margin-top: .3rem; }
+p { font-size: .82rem; line-height: 1.45; color: #476076; margin: .4rem 0; }
+section > p { margin: .3rem 1rem 1rem; }
+[role=alert] { color: #98273d; }
+progress { display: block; width: 100%; accent-color: #08645b; height: .55rem; margin: .6rem 0; }
+footer { margin-top: .75rem; }
+button { color: inherit; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; background: white; padding: .48rem .7rem; border: 1px solid #cedae1; border-radius: 9px; }
+button:hover { background: #edf5f4; }
+.primary { background: #076058; color: white; border-color: transparent; }
+.primary:hover { background: #064c47; }
+.toggle { padding: .8rem 1rem; margin-left: auto; border-radius: 24px; }

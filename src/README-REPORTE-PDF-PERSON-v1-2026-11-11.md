@@ -13,7 +13,8 @@ Implementado el contrato `SPM_Endpoints_Front_Reporte_PDF_Person_v1_2026-11-11.x
 - `app/core/infrastructure/search-api/person-report-api.models.ts`: contratos tipados del Motor.
 - `app/core/infrastructure/search-api/person-report-api.service.ts`: métodos HTTP de REP-02/03/04.
 - `app/core/infrastructure/search-api/person-report-api.service.spec.ts`: pruebas del contrato.
-- `app/features/search/pages/search-page/search-page.ts`, `.html`, `.scss`: generación, consulta de estado, progreso, mensajes y descarga.
+- `app/features/search/pages/search-page/search-page.ts`, `.html`, `.scss`: inicio de solicitudes y acceso al panel.
+- `app/features/search/data-access/report-queue.service.ts` y `app/shared/report-panel.*` gestionan el seguimiento, los mensajes y las descargas. El contrato solo cubre REP-02 a REP-04. Detener el seguimiento no cancela la generación en el Motor.
 
 ## Proceso del frontend
 
@@ -28,7 +29,7 @@ No se consulta `/internal/report-datasets`, no se llama directamente al generado
 ## Manejo de errores y ciclo de vida
 
 - Se previenen dobles solicitudes; `reused` no se interpreta como archivo listo.
-- Se detiene el polling al salir de la vista, al cambiar la búsqueda o identidad, ante estados `Failed` / `Expired`, o al agotarse un máximo de 120 consultas; el usuario puede volver a consultar el estado sin repetir POST.
+- El panel global conserva los trabajos al navegar. Se detiene el seguimiento al pausar, recargar, cerrar sesión, cambiar de identidad, ante estados `Failed` / `Expired`, o al agotarse un máximo de 120 consultas; el usuario puede volver a consultar el estado sin repetir POST.
 - Ante 502, 503, 504 o pérdida de red se reintenta la consulta de estado un máximo de cuatro veces con espera creciente; no se dispara un POST nuevo por errores de consulta.
 - Al generar: 404/410 avisa búsqueda expirada (recarga historial), 409 avisa búsqueda vacía/conflicto, 422 avisa entidad incorrecta.
 - Al descargar: 409 `REPORT_FILE_NOT_READY` consulta nuevamente REP-03; 410 `REPORT_FILE_EXPIRED` informa vencimiento. Errores binarios con JSON se interpretan, sin guardarlos como PDF.

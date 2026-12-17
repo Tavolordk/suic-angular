@@ -49,13 +49,13 @@ export class AuthApi {
         return this.http
             .post<AuthCentralApiResponse<TokenResponse>>(
                 `${this.authV1BaseUrl}/mfa/verification`,
-                request
+                request, { observe: 'response' }
             )
             .pipe(
-                map((response) =>
-                    this.unwrapResponse(response, 'No fue posible validar el código.')
-                ),
-                map((tokenResponse) => this.toSession(tokenResponse, challenge)),
+                map(response => this.toSession(
+                    this.unwrapResponse(response.body!, 'No fue posible validar el código.'),
+                    challenge, response.headers.get('Date')
+                )),
                 catchError((error: unknown) =>
                     this.handleError(error, 'El código es incorrecto o ya expiró.')
                 )
@@ -114,13 +114,13 @@ export class AuthApi {
         return this.http
             .post<AuthCentralApiResponse<TokenResponse>>(
                 `${this.authV1BaseUrl}/tokens/refresh`,
-                request
+                request, { observe: 'response' }
             )
             .pipe(
-                map((response) =>
-                    this.unwrapResponse(response, 'No se pudo refrescar la sesión.')
-                ),
-                map((tokenResponse) => this.toSession(tokenResponse, session)),
+                map(response => this.toSession(
+                    this.unwrapResponse(response.body!, 'No se pudo refrescar la sesión.'),
+                    session, response.headers.get('Date')
+                )),
                 catchError((error: unknown) =>
                     this.handleError(error, 'No se pudo refrescar la sesión.')
                 )
@@ -264,7 +264,8 @@ export class AuthApi {
 
     private toSession(
         response: TokenResponse,
-        source: PendingContactAuthentication | AuthSession
+        source: PendingContactAuthentication | AuthSession,
+        serverDate: string | null
     ): AuthSession {
         const accessToken = response.accessToken?.trim();
 
@@ -274,6 +275,11 @@ export class AuthApi {
 
         const perfiles = response.profiles ?? response.perfiles ?? [];
         const claims = this.decodeJwtPayload(accessToken);
+        // Pistas para programar la renovación. La autorización sigue a cargo del servidor.
+        const now = Date.now();
+        const serverTime = Date.parse(serverDate ?? '');
+        const jwtLifetime = Number(claims['exp']) - Number(claims['iat']);
+        const ttl = [Number(response.expiresIn), jwtLifetime].filter(n => Number.isFinite(n) && n > 0);
         const usuario = this.resolveUsuario(source);
         const displayName =
             this.readClaim(claims, ['name', 'nombre', 'unique_name']) || usuario || 'Usuario';
@@ -285,7 +291,7 @@ export class AuthApi {
             response.sessionId?.trim() ||
             response.sid?.trim() ||
             this.readClaim(claims, ['sid', 'session_id']) ||
-            null;
+            ('sid' in source ? source.sid : null);
 
         return {
             usuario,
@@ -295,7 +301,8 @@ export class AuthApi {
             accessToken,
             refreshToken: response.refreshToken?.trim() || null,
             tokenType: response.tokenType?.trim() || 'Bearer',
-            expiresIn: Number(response.expiresIn ?? 0),
+            expiresIn: ttl.length ? Math.min(...ttl) : 0,
+            serverOffsetMs: Number.isFinite(serverTime) ? serverTime - now : undefined,
             expiresAtUtc: response.expiresAtUtc ?? null,
             sid,
             jti: response.jti?.trim() || this.readClaim(claims, ['jti']),

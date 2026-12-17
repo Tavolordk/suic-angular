@@ -49,15 +49,12 @@ import {
     SESSION_INACTIVITY_COUNTDOWN_MS,
     SESSION_INACTIVITY_LIMIT_MS,
     SESSION_INACTIVITY_PROMPT_MS,
-    SESSION_MIN_REFRESH_INTERVAL_MS,
     SESSION_MONITOR_INTERVAL_MS,
-    SESSION_REFRESH_AFTER_IDLE_MS,
     SESSION_REFRESH_BEFORE_EXPIRY_MS,
     SESSION_REFRESH_GIVE_UP_BEFORE_EXPIRY_MS,
     SESSION_REFRESH_LOCK_TTL_MS,
     SESSION_REFRESH_MAX_SILENT_FAILURES,
     SESSION_TOKEN_REFRESH_INTERVAL_MS,
-    SESSION_UNAUTHORIZED_VALID_TOKEN_MARGIN_MS
 } from './auth.constants';
 
 @Injectable({ providedIn: 'root' })
@@ -87,7 +84,6 @@ export class AuthService {
     private activityListenersRegistered = false;
     private lastActivityAt = Date.now();
     private lastPersistedActivityAt = 0;
-    private lastRefreshAt = Date.now();
     private observedExternalSessionClosure = 0;
     private observedExternalTabTakeover = 0;
 
@@ -422,7 +418,6 @@ export class AuthService {
             this.persistLastActivity(now, true);
         }
 
-        this.lastRefreshAt = this.resolveSessionIssuedAt(this.session());
         this.registerActivityListeners();
 
         if (this.sessionMonitorId) {
@@ -474,7 +469,6 @@ export class AuthService {
                 next: () => {
                     this.clearSessionPrompt();
                     this.persistLastActivity(Date.now(), true);
-                    this.lastRefreshAt = Date.now();
                     this.silentRefreshFailures = 0;
                     this.restartSessionMonitor();
                 },
@@ -515,23 +509,29 @@ export class AuthService {
             );
         }
 
-        const validateCurrentSession = (fallbackSession: AuthSession): Observable<AuthSession> =>
-            this.api.currentSession().pipe(
-                map((remoteSession) => {
-                    if (!this.isRemoteSessionActive(remoteSession)) {
-                        throw new AuthHttpError('La sesión ya no se encuentra activa.', 401);
+        const validate = (candidate: AuthSession) => this.api.currentSession().pipe(
+            map(remote => {
+                if (!this.isRemoteSessionActive(remote)) {
+                    throw new AuthHttpError('La sesión ya no se encuentra activa.', 401);
+                }
+                return this.requireSameSession(candidate);
+            })
+        );
+
+        const ready = this.sessionRefreshRequest$ ??
+            (this.shouldRefreshSession(currentSession) ? this.refreshSessionSafely() : of(currentSession));
+        const request$ = ready.pipe(
+            switchMap(candidate => validate(candidate).pipe(
+                catchError(error => {
+                    if (!(error instanceof AuthHttpError) || error.status !== 401 ||
+                        candidate.accessToken !== currentSession.accessToken) {
+                        return throwError(() => error);
                     }
-
-                    return this.storage.readLatestSession() ?? fallbackSession;
+                    return this.recoverRead(candidate).pipe(switchMap(validate));
                 })
-            );
-
-        const request$ = validateCurrentSession(currentSession).pipe(
-            catchError(() =>
-                this.refreshSessionSafely().pipe(
-                    switchMap((refreshedSession) => validateCurrentSession(refreshedSession))
-                )
-            ),
+            )),
+            switchMap(valid => this.sessionRefreshRequest$ ?? of(valid)),
+            map(() => this.requireSameSession(currentSession)),
             finalize(() => {
                 this.sessionValidationRequest$ = null;
             }),
@@ -565,8 +565,6 @@ export class AuthService {
                 return this.sessionRefreshRequest$;
             }
 
-            // Respetar el intervalo actual de refresh (2 min) y el margen de
-            // expiración; no rotar un token que se acaba de renovar.
             return this.shouldRefreshSession(currentSession)
                 ? this.refreshSessionSafely()
                 : of(currentSession);
@@ -602,31 +600,23 @@ export class AuthService {
         return true;
     }
 
-    /**
-     * Las peticiones protegidas ya pasan primero por /sessions/current. Si aun así
-     * el recurso responde 401, usamos la expiración local para distinguir un posible
-     * vencimiento ocurrido entre ambas llamadas de un rechazo de autorización.
-     */
-    resolveUnauthorizedRequest(originalError: unknown): Observable<never> {
-        const currentSession = this.session();
-
-        if (!currentSession || !this.isAuthenticated()) {
-            return throwError(() => originalError);
+    private requireSameSession(previous: AuthSession): AuthSession {
+        const latest = this.storage.readLatestSession();
+        if (!latest?.accessToken || latest.sid !== previous.sid || latest.usuario !== previous.usuario) {
+            throw new AuthHttpError('La sesión cambió.', 401);
         }
+        return latest;
+    }
 
-        const expiresAtMs = this.resolveSessionExpiryMs(currentSession);
-        const tokenStillValid =
-            expiresAtMs !== null &&
-            expiresAtMs - Date.now() > SESSION_UNAUTHORIZED_VALID_TOKEN_MARGIN_MS;
-
-        if (tokenStillValid) {
-            return throwError(() => originalError);
-        }
-
-        // Un 401 con token vencido no debe dejar una vista que parece activa.
-        // Ya se intentó validar la sesión antes de la petición protegida.
-        this.forceLocalLogout('Tu sesión venció. Inicia sesión nuevamente.');
-        return throwError(() => new AuthHttpError('Tu sesión venció. Inicia sesión nuevamente.', 401));
+    recoverRead(previous: AuthSession): Observable<AuthSession> {
+        return defer(() => {
+            const latest = this.requireSameSession(previous);
+            if (this.sessionPromptVisible()) {
+                throw new AuthHttpError('Confirma tu sesión para continuar.', 401);
+            }
+            return this.sessionRefreshRequest$ ?? (latest.accessToken !== previous.accessToken
+                ? of(latest) : this.refreshSessionSafely());
+        }).pipe(map(() => this.requireSameSession(previous)));
     }
 
     private monitorAuthenticatedSession(): void {
@@ -730,7 +720,6 @@ export class AuthService {
                     this.storage.updateSession(session);
                 }
 
-                this.lastRefreshAt = this.resolveSessionIssuedAt(session);
                 this.silentRefreshFailures = 0;
             }),
             catchError((error: unknown) => {
@@ -756,7 +745,7 @@ export class AuthService {
     }
 
     private createRefreshFingerprint(session: AuthSession): string {
-        return `${session.sid}|${session.refreshToken}|${session.issuedAt}`;
+        return `${session.sid}|${session.accessToken}|${session.refreshToken}|${session.issuedAt}`;
     }
 
     /**
@@ -805,12 +794,7 @@ export class AuthService {
         this.persistLastActivity(now);
 
         const currentSession = this.session();
-        const refreshAgeMs = now - this.lastRefreshAt;
-        const returnedAfterIdle =
-            inactiveForMs >= SESSION_REFRESH_AFTER_IDLE_MS &&
-            refreshAgeMs >= SESSION_MIN_REFRESH_INTERVAL_MS;
-
-        if (currentSession && (returnedAfterIdle || this.shouldRefreshSession(currentSession, now))) {
+        if (currentSession && this.shouldRefreshSession(currentSession, now)) {
             this.refreshActiveSessionSilently();
         }
     }
@@ -820,46 +804,26 @@ export class AuthService {
     }
 
     private shouldRefreshSession(session: AuthSession, now = Date.now()): boolean {
-        // issuedAt se reescribe en cada renovación (también las hechas por OTRA pestaña,
-        // que llegan por el evento 'storage'). Tomar el valor más reciente evita que esta
-        // pestaña intente renovar con un refresh token que otra pestaña ya consumió.
-        const issuedAtMs = this.resolveSessionIssuedAt(session);
-
-        if (issuedAtMs > this.lastRefreshAt) {
-            this.lastRefreshAt = issuedAtMs;
+        if (this.sessionPromptVisible()) return false;
+        const issued = this.resolveSessionIssuedAt(session);
+        const expiry = this.resolveSessionExpiryMs(session);
+        if (expiry === null || expiry <= issued) {
+            return now - issued >= SESSION_TOKEN_REFRESH_INTERVAL_MS;
         }
-
-        const refreshAgeMs = now - this.lastRefreshAt;
-
-        // Guarda anti-bucle: si acabamos de renovar hace menos de 30 s,
-        // no volver a renovar aunque expiresAtUtc parezca vencido.
-        if (refreshAgeMs < SESSION_MIN_REFRESH_INTERVAL_MS) {
-            return false;
-        }
-
-        if (refreshAgeMs >= SESSION_TOKEN_REFRESH_INTERVAL_MS) {
-            return true;
-        }
-
-        const expiresAtMs = this.resolveSessionExpiryMs(session);
-
-        return expiresAtMs !== null && expiresAtMs - now <= SESSION_REFRESH_BEFORE_EXPIRY_MS;
+        const margin = Math.min(SESSION_REFRESH_BEFORE_EXPIRY_MS, (expiry - issued) / 4);
+        return now >= Math.min(issued + SESSION_TOKEN_REFRESH_INTERVAL_MS, expiry - margin);
     }
 
     private resolveSessionExpiryMs(session: AuthSession): number | null {
-        const parsed = this.parseUtcTimestamp(session.expiresAtUtc);
-
-        if (parsed !== null) {
-            return parsed;
+        const issued = Date.parse(session.issuedAt);
+        const relative = issued + session.expiresIn * 1000;
+        const absolute = this.parseUtcTimestamp(session.expiresAtUtc);
+        const adjusted = absolute === null ? null : absolute - (session.serverOffsetMs ?? 0);
+        if (session.expiresIn > 0 && Number.isFinite(relative)) {
+            return session.serverOffsetMs !== undefined && adjusted !== null && adjusted > issued
+                ? Math.min(relative, adjusted) : relative;
         }
-
-        const issuedAt = Date.parse(session.issuedAt);
-
-        if (Number.isFinite(issuedAt) && Number.isFinite(session.expiresIn) && session.expiresIn > 0) {
-            return issuedAt + session.expiresIn * 1000;
-        }
-
-        return null;
+        return adjusted;
     }
 
     private clearCaptchaMfaContext(): void {

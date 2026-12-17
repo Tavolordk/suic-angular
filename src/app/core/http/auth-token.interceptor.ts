@@ -4,7 +4,7 @@ import { catchError, switchMap, throwError } from 'rxjs';
 import { AuthService } from '../auth/auth.service';
 import { AuthSession } from '../auth/auth-session.model';
 import { AuthStorage } from '../auth/auth.storage';
-import { SKIP_SYSTEM_AUTH } from './http-context.tokens';
+import { BACKGROUND_REQUEST, SKIP_SYSTEM_AUTH } from './http-context.tokens';
 
 /**
  * Flujo para endpoints protegidos:
@@ -44,21 +44,22 @@ export const authTokenInterceptor: HttpInterceptorFn = (request, next) => {
         }));
     }
 
+    if (!request.context.get(BACKGROUND_REQUEST)) {
+        authService.notifyAuthenticatedHttpActivity();
+    }
     return authService.ensureActiveSession().pipe(
-        switchMap((activeSession) => {
-            authService.notifyAuthenticatedHttpActivity();
-
-            return next(withSessionHeaders(request, activeSession)).pipe(
-                catchError((error: unknown) => {
-                    if (isSessionRejectedError(error)) {
-                        return authService.resolveUnauthorizedRequest(error);
-                    }
-
+        switchMap(active => next(withSessionHeaders(request, active)).pipe(
+            catchError((error: unknown) => {
+                if (!isSessionRejectedError(error) || !['GET', 'HEAD'].includes(request.method)) {
                     return throwError(() => error);
-                })
-            );
-        }),
-        catchError((error: unknown) => throwError(() => error))
+                }
+                // Un solo reintento. Nunca repetir una escritura o la creación del PDF.
+                return authService.recoverRead(active).pipe(
+                    switchMap(() => authService.ensureActiveSession()),
+                    switchMap(fresh => next(withSessionHeaders(request, fresh)))
+                );
+            })
+        ))
     );
 };
 
